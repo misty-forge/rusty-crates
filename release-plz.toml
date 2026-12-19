@@ -5,3 +5,15 @@ changelog_update = true
 git_release_enable = true
 git_tag_name = "{{ package }}-v{{ version }}"
 pr_name = "chore{% if package %}({{ package }}){% endif %}: release{% if version %} v{{ version }}{% endif %}"
+
+[changelog]
+body = """
+## [{{ version }}]{%- if release_link -%}({{ release_link }}){% endif %} - {{ timestamp | date(format="%Y-%m-%d") }}
+{% for group, commits in commits | group_by(attribute="group") %}
+### {{ group | upper_first }}
+{% for commit in commits %}
+{%- set scope = commit.scope | default(value="") -%}
+- {% if scope and scope != package %}*({{ scope }})* {% endif %}{% if commit.breaking %}[**breaking**] {% endif %}{{ commit.message | upper_first }}{%- if commit.links %} ({% for link in commit.links %}[{{ link.text }}]({{ link.href }}){% if not loop.last %} {% endif %}{% endfor %}){% endif %}
+{% endfor -%}
+{% endfor %}
+"""
