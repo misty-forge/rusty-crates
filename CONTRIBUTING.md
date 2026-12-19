@@ -40,3 +40,5 @@ If crates.io already shows the expected version, check the packaged `.cargo_vcs_
 3. Confirm the tag and release on GitHub. Avoid republishing an existing registry version.
 
 If catalog generation is interrupted, verify no refresh is running, remove the leftover `README.md.tmp` and rerun `just catalog`.
+
+Save README edits before running `just catalog` and avoid editing the file until the command finishes. The tool checks for changes before replacing the file, but a simultaneous save after that check can be lost.
