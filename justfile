@@ -26,6 +26,10 @@ doc:
 catalog:
     @catalog
 
+# List publishable Cargo workspace packages.
+list:
+    @list
+
 # Verify a crate's package for crates.io.
 publish-check package:
     @publish-check

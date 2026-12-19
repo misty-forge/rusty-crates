@@ -19,9 +19,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         "doc" => run(Command::new("cargo")
             .args(["doc", "--locked", "--workspace", "--no-deps"])
             .env("RUSTDOCFLAGS", "-D warnings")),
-        "catalog" => catalog(&[]),
+        "catalog" => run(&mut catalog_command(&[])),
+        "list" => run_quietly(&mut catalog_command(&["--list"])),
         "fmt-check" => format(&["--check"]),
-        "catalog-check" => catalog(&["--check"]),
+        "catalog-check" => run(&mut catalog_command(&["--check"])),
         "features" => CargoTool::HACK.run(&["check", "--locked", "--workspace", "--each-feature"]),
         "audit" => CargoTool::DENY.run(&["check"]),
         "coverage" => coverage(),
@@ -65,14 +66,20 @@ fn lint() -> Result<(), Box<dyn Error>> {
         .args(options))
 }
 
-fn catalog(options: &[&str]) -> Result<(), Box<dyn Error>> {
-    run(Command::new("cargo")
+fn catalog_command(options: &[&str]) -> Command {
+    let mut command = Command::new("cargo");
+    command
         .args(["run", "--locked", "-q", "-p", "workspace-catalog", "--"])
-        .args(options))
+        .args(options);
+    command
 }
 
 fn run(command: &mut Command) -> Result<(), Box<dyn Error>> {
     eprintln!("{}", command_line(command));
+    run_quietly(command)
+}
+
+fn run_quietly(command: &mut Command) -> Result<(), Box<dyn Error>> {
     let status = command
         .status()
         .map_err(|error| format!("could not run {command:?}: {error}"))?;

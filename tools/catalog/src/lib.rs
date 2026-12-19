@@ -1,9 +1,15 @@
 //! Workspace README generation.
 use serde_json::Value;
+
+/// Whether Cargo metadata allows the package to be published to a registry.
+pub fn is_publishable(package: &Value) -> bool {
+    package["publish"] != serde_json::json!([])
+}
+
 /// Render the public packages from Cargo metadata.
 pub fn catalog(packages: &[Value]) -> String {
     let mut rows: Vec<_> = packages.iter()
-        .filter(|p| p["publish"] != serde_json::json!([]))
+        .filter(|p| is_publishable(p))
         .map(|p| {
             let name = p["name"].as_str().expect("Cargo package name");
             let description = p["description"].as_str().unwrap_or_default().replace('\n', " ");
