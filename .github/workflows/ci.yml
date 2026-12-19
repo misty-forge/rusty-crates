@@ -39,9 +39,26 @@ jobs:
           path: target/lcov.info
       - name: Exercise private crate scaffolding
         run: |
+          # Exercise an isolated workspace even after public crates are added.
+          fixture=$(mktemp -d)
+          cp Cargo.toml Cargo.lock justfile README.md LICENSE "$fixture"
+          cp -R tools "$fixture"
+          sed -i.bak 's/^members =.*/members = ["tools\/catalog"]/' "$fixture/Cargo.toml"
+          cd "$fixture"
           just new smoke-test-crate
-          cargo metadata --format-version 1 --no-deps | jq -e '.packages[] | select(.name == "smoke-test-crate" and .publish == [])'
+          metadata() { cargo metadata --format-version 1 --no-deps; }
+          metadata | jq -e '.packages[] | select(.name == "smoke-test-crate" and .publish == [] and .rust_version == "1.85" and .edition == "2024")'
           just test smoke-test-crate
+          public() { metadata | jq -f "$GITHUB_WORKSPACE/.github/public.jq"; }
+          test "$(public)" = false
+          just catalog
+          cp README.md before
+          sed -i.bak '/^publish.workspace/d' crates/smoke-test-crate/Cargo.toml
+          test "$(public)" = true
+          if cargo run --locked -p workspace-catalog -- --check; then exit 1; fi
+          cmp README.md before
+          just catalog
+          grep -F '(crates/smoke-test-crate)' README.md
           cargo run --locked -p workspace-catalog -- --check
 
   platform:

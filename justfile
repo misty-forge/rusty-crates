@@ -48,7 +48,6 @@ new name:
     dir="crates/$name"
     cargo new --lib --vcs none "$dir"
     sed -i.bak '/^\[package\]$/a\
-    publish = false\
     description = ""
     ' "$dir/Cargo.toml"
     rm "$dir/Cargo.toml.bak"
