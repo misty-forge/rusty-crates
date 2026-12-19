@@ -6,8 +6,14 @@ rust-version = "1.85"
 license = "MIT"
 publish = false
 
+[lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+
 [lints.rust]
 missing_docs = "warn"
 unsafe_op_in_unsafe_fn = "deny"
+unused_lifetimes = "warn"
 
 [workspace]
