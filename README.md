@@ -1,3 +1,4 @@
+<!-- markdownlint-disable-next-line MD041 -->
 ![Rusty Crates — Rusty crates with handy tools](assets/rusty-crates-banner.svg)
 
 # Rusty Crates

@@ -63,7 +63,8 @@ fn lint() -> Result<(), Box<dyn Error>> {
             "--manifest-path",
             "tools/tasks/Cargo.toml",
         ])
-        .args(options))
+        .args(options))?;
+    run(Command::new("tombi").args(["lint", "--error-on-warnings"]))
 }
 
 fn catalog_command(options: &[&str]) -> Command {

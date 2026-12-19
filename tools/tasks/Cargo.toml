@@ -8,11 +8,17 @@ publish = false
 
 [lints.clippy]
 dbg_macro = "warn"
+implicit_clone = "warn"
+manual_let_else = "warn"
+needless_pass_by_value = "warn"
+should_panic_without_expect = "warn"
 todo = "warn"
+unchecked_time_subtraction = "warn"
 unimplemented = "warn"
 
 [lints.rust]
 missing_docs = "warn"
+trivial_numeric_casts = "warn"
 unsafe_op_in_unsafe_fn = "deny"
 unused_lifetimes = "warn"
 

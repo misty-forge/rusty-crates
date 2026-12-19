@@ -24,7 +24,7 @@ fn reports_missing_id_for_bound_field() {
         }
     };
 
-    let error = expand(input).unwrap_err();
+    let error = expand(&input).unwrap_err();
     assert_eq!(
         error.to_string(),
         "a settings binding requires an explicit #[arg(id = ...)]"
@@ -33,7 +33,7 @@ fn reports_missing_id_for_bound_field() {
 
 #[test]
 fn generates_defaults_and_only_patches_two_way_bindings() {
-    let code = expand(parse_quote! {
+    let code = expand(&parse_quote! {
         #[settings(type = config::Settings)]
         struct Opt {
             plain: bool,
@@ -94,6 +94,6 @@ fn rejects_unsupported_structs_and_annotations() {
             "expected bind, default, or optional",
         ),
     ] {
-        assert_eq!(expand(input).unwrap_err().to_string(), expected);
+        assert_eq!(expand(&input).unwrap_err().to_string(), expected);
     }
 }
