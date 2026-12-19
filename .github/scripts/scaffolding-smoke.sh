@@ -9,8 +9,8 @@ git archive HEAD Cargo.toml Cargo.lock justfile README.md LICENSE tools | tar -x
 sed -i.bak 's/^members =.*/members = ["tools\/catalog"]/' "$fixture/Cargo.toml"
 cd "$fixture"
 listing=$(just)
-printf '%s\n' "$listing" | grep -Fx '    new package'
-printf '%s\n' "$listing" | grep -Fx '    test package=""'
+printf '%s\n' "$listing" | grep -E '^    new package[[:space:]]+#'
+printf '%s\n' "$listing" | grep -E '^    test package=""[[:space:]]+#'
 just new smoke-test-crate
 grep -Fx '# smoke-test-crate' crates/smoke-test-crate/README.md
 grep -Fx '//! smoke-test-crate' crates/smoke-test-crate/src/lib.rs

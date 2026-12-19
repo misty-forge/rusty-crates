@@ -14,6 +14,16 @@ case "$1" in
     run)
         exec "$REAL_CARGO" "$@"
         ;;
+    metadata)
+        if [ "${FAIL_METADATA:-}" = 1 ]; then
+            echo 'stub metadata error' >&2
+            exit 43
+        fi
+        printf '%s\n' '{"packages":[{"name":"public-z","publish":null},{"name":"private","publish":[]},{"name":"public-a","publish":["crates-io"]}]}'
+        ;;
+    publish)
+        printf '%s\n' "$*" >> "$TOOL_STATE/calls"
+        ;;
     fmt)
         printf '%s\n' "$*" >> "$TOOL_STATE/calls"
         exit 42
@@ -61,6 +71,33 @@ MOCK
 
 chmod +x "$fixture/bin/cargo" "$fixture/bin/rustup"
 export PATH="$fixture/bin:$PATH"
+
+just publish-check example-crate
+just publish example-crate
+printf '%s\n' \
+    'publish --locked --registry crates-io --dry-run --package example-crate' \
+    'publish --locked --registry crates-io --package example-crate' > "$fixture/expected-publish"
+diff -u "$fixture/expected-publish" "$TOOL_STATE/calls"
+: > "$TOOL_STATE/calls"
+
+if ! just list > "$fixture/list.out" 2> "$fixture/list.err"; then
+    cat "$fixture/list.err" >&2
+    exit 1
+fi
+cat "$fixture/list.err" >&2
+printf '%s\n' public-a public-z > "$fixture/expected-list"
+diff -u "$fixture/expected-list" "$fixture/list.out"
+# Cargo can emit diagnostics even on success. Only the task runner's echo is unwanted.
+if grep -Fq 'cargo run --locked -q -p workspace-catalog -- --list' "$fixture/list.err"; then
+    echo 'Unexpected catalog command echo from just list' >&2
+    exit 1
+fi
+if FAIL_METADATA=1 just list > "$fixture/list.out" 2> "$fixture/list.err"; then
+    echo 'Expected a failed metadata query to stop the package listing'
+    exit 1
+fi
+test ! -s "$fixture/list.out"
+grep -F 'stub metadata error' "$fixture/list.err"
 
 assert_installed_once() {
     for package in cargo-deny cargo-hack cargo-llvm-cov cargo-semver-checks cargo-nextest; do
