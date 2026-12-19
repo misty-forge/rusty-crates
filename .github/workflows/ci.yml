@@ -38,28 +38,9 @@ jobs:
           name: coverage
           path: target/lcov.info
       - name: Exercise private crate scaffolding
-        run: |
-          # Exercise an isolated workspace even after public crates are added.
-          fixture=$(mktemp -d)
-          cp Cargo.toml Cargo.lock justfile README.md LICENSE "$fixture"
-          cp -R tools "$fixture"
-          sed -i.bak 's/^members =.*/members = ["tools\/catalog"]/' "$fixture/Cargo.toml"
-          cd "$fixture"
-          just new smoke-test-crate
-          metadata() { cargo metadata --format-version 1 --no-deps; }
-          metadata | jq -e '.packages[] | select(.name == "smoke-test-crate" and .publish == [] and .rust_version == "1.85" and .edition == "2024")'
-          just test smoke-test-crate
-          public() { metadata | jq -f "$GITHUB_WORKSPACE/.github/public.jq"; }
-          test "$(public)" = false
-          just catalog
-          cp README.md before
-          sed -i.bak '/^publish.workspace/d' crates/smoke-test-crate/Cargo.toml
-          test "$(public)" = true
-          if cargo run --locked -p workspace-catalog -- --check; then exit 1; fi
-          cmp README.md before
-          just catalog
-          grep -F '(crates/smoke-test-crate)' README.md
-          cargo run --locked -p workspace-catalog -- --check
+        run: bash .github/scripts/scaffolding-smoke.sh
+      - name: Exercise on-demand Cargo tool setup
+        run: bash .github/scripts/cargo-tools-smoke.sh
 
   platform:
     strategy:
@@ -69,7 +50,14 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test --workspace --locked
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just,cargo-nextest
+      - uses: tombi-toml/setup-tombi@v1.12.1
+      - run: just test
+      - name: Exercise private crate scaffolding
+        shell: pwsh
+        run: ./.github/scripts/scaffolding-platform.ps1
 
   msrv:
     runs-on: ubuntu-latest
@@ -91,6 +79,6 @@ jobs:
           toolchain: ${{ matrix.channel }}
       - run: cargo +${{ matrix.channel }} test --workspace --locked
       - if: matrix.channel == 'nightly'
-        run: |
-          cargo +nightly update -Z direct-minimal-versions
-          cargo +nightly check --workspace
+        run: cargo +nightly update -Z direct-minimal-versions
+      - if: matrix.channel == 'nightly'
+        run: cargo +nightly check --workspace

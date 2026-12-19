@@ -1,7 +1,9 @@
 # Contributing to Rusty Crates
 
-Use rustup, [just](https://just.systems/) and [Tombi](https://tombi-toml.github.io/tombi/).
-Run `just setup` to install the additional Cargo tools. Run `just` to list recipes.
+Use rustup, [just](https://just.systems/) 1.52 or newer, and [Tombi](https://tombi-toml.github.io/tombi/).
+The recipes run through stable Rust on Linux, macOS, and Windows without Bash or a POSIX shell.
+Run `just` to list recipes. Each recipe installs its missing Cargo tools on first use. This includes Nextest for `just test` and the LLVM tools component for `just coverage`. Run `just setup` to install all of these tools ahead of time.
+Use `just semver my-crate` to check a published package against its previous release.
 The virtual workspace tracks stable Rust and supports Rust 1.85 or newer.
 
 ## Develop a library
@@ -29,7 +31,7 @@ On pushes to main, release-plz checks for a merged release PR and prepares versi
 
 Keep private packages marked `publish = false`. The release workflow skips both release jobs while all members are private. Only the publishing job receives OIDC permissions.
 
-If scaffolding is interrupted after registration, inspect the private manifest, add the description and missing README and license, then run `cargo check -p my-crate` and `just fmt`. Cargo refuses to overwrite an existing directory.
+If scaffolding stops after Cargo registers the crate, finish it in place. Confirm that the package manifest inherits `publish = false` through `publish.workspace = true`. Add `description = ""` under `[package]` if it is missing, and discard any leftover `.tmp` files for the manifest, README, library source, or license. Inspect the files even if they already exist. Restore the README heading (`# my-crate`) and the crate-level doc comment (`//! my-crate`) if either file is incomplete, preserving any later edits. Replace the crate license with a complete copy of the repository `LICENSE`. Run `cargo check -p my-crate` to refresh the workspace lockfile and `just fmt` to format the result.
 
 ### Recover a partial release
 
