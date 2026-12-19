@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+fixture=$(mktemp -d)
+trap 'rm -rf "$fixture"' EXIT
+export REAL_CARGO
+REAL_CARGO=$(rustup which cargo)
+export TOOL_STATE="$fixture/state"
+mkdir -p "$fixture/bin" "$TOOL_STATE"
+
+cat > "$fixture/bin/cargo" <<'MOCK'
+#!/bin/sh
+case "$1" in
+    run)
+        exec "$REAL_CARGO" "$@"
+        ;;
+    fmt)
+        printf '%s\n' "$*" >> "$TOOL_STATE/calls"
+        exit 42
+        ;;
+    install)
+        [ "$#" = 2 ] || exit 90
+        printf '%s\n' "$*" >> "$TOOL_STATE/calls"
+        [ "${FAIL_INSTALL:-}" != "$2" ] || exit 41
+        [ "${HIDE_INSTALL:-}" != "$2" ] || exit 0
+        touch "$TOOL_STATE/${2#cargo-}.installed"
+        ;;
+    deny|hack|llvm-cov|nextest|semver-checks)
+        if [ "$2" = --version ]; then
+            test -e "$TOOL_STATE/$1.installed"
+        else
+            test -e "$TOOL_STATE/$1.installed" || exit 91
+            if [ "$1" = llvm-cov ]; then
+                test -e "$TOOL_STATE/llvm-tools.installed" || exit 94
+            fi
+            printf '%s\n' "$*" >> "$TOOL_STATE/calls"
+        fi
+        ;;
+    test)
+        printf '%s\n' "$*" >> "$TOOL_STATE/calls"
+        ;;
+    *) exit 92 ;;
+esac
+MOCK
+
+cat > "$fixture/bin/rustup" <<'MOCK'
+#!/bin/sh
+case "$*" in
+    'component list --installed')
+        if [ -e "$TOOL_STATE/llvm-tools.installed" ]; then
+            echo llvm-tools-test-target
+        fi
+        ;;
+    'component add llvm-tools-preview')
+        printf '%s\n' "$*" >> "$TOOL_STATE/calls"
+        touch "$TOOL_STATE/llvm-tools.installed"
+        ;;
+    *) exit 93 ;;
+esac
+MOCK
+
+chmod +x "$fixture/bin/cargo" "$fixture/bin/rustup"
+export PATH="$fixture/bin:$PATH"
+
+assert_installed_once() {
+    for package in cargo-deny cargo-hack cargo-llvm-cov cargo-semver-checks cargo-nextest; do
+        test "$(grep -Fxc "install $package" "$TOOL_STATE/calls")" = 1
+    done
+    test "$(grep -Fxc 'component add llvm-tools-preview' "$TOOL_STATE/calls")" = 1
+}
+
+expected_check=$(printf '%s\n' fmt-check catalog-check lint test)
+test "$(just --dry-run check 2>&1)" = "$expected_check"
+if just check; then
+    echo 'Expected failed formatting to stop check'
+    exit 1
+fi
+test "$(cat "$TOOL_STATE/calls")" = 'fmt --all --check'
+: > "$TOOL_STATE/calls"
+
+if FAIL_INSTALL=cargo-deny just audit; then
+    echo 'Expected a failed installation to stop the audit'
+    exit 1
+fi
+if grep -Fxq 'deny check' "$TOOL_STATE/calls"; then
+    echo 'Unexpected audit after a failed installation'
+    exit 1
+fi
+: > "$TOOL_STATE/calls"
+
+just audit > "$fixture/audit.log" 2>&1
+grep -Fx 'cargo deny check' "$fixture/audit.log"
+if grep -Fxq 'audit' "$fixture/audit.log"; then exit 1; fi
+just features
+just coverage
+just semver clap-settings-derive
+just test clap-settings-derive
+just setup
+
+assert_installed_once
+grep -Fx 'hack check --locked --workspace --each-feature' "$TOOL_STATE/calls"
+grep -Fx 'llvm-cov --workspace --locked --lcov --output-path target/lcov.info' "$TOOL_STATE/calls"
+grep -Fx 'semver-checks -p clap-settings-derive' "$TOOL_STATE/calls"
+grep -Fx 'nextest run --no-tests warn --locked -p clap-settings-derive' "$TOOL_STATE/calls"
+grep -Fx 'test --locked --doc -p clap-settings-derive' "$TOOL_STATE/calls"
+
+export TOOL_STATE="$fixture/setup-state"
+mkdir "$TOOL_STATE"
+just setup
+just setup
+assert_installed_once
+
+export TOOL_STATE="$fixture/unavailable-state"
+mkdir "$TOOL_STATE"
+for entry in 'audit cargo-deny' 'setup cargo-nextest'; do
+    read -r recipe tool <<< "$entry"
+    if HIDE_INSTALL="$tool" just "$recipe" > "$fixture/unavailable.log" 2>&1; then
+        echo "Expected $recipe to fail when $tool cannot run after installation"
+        exit 1
+    fi
+    grep -F "installed $tool" "$fixture/unavailable.log"
+    grep -F 'bin directory is on PATH' "$fixture/unavailable.log"
+done
