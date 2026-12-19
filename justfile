@@ -2,21 +2,27 @@ set default-list
 set positional-arguments
 set shell := ["cargo", "run", "--quiet", "--locked", "--manifest-path", "tools/tasks/Cargo.toml", "--"]
 
+# Install the developer tools and Rust coverage component.
 setup:
     @setup
 
+# Format Rust source and TOML files.
 fmt:
     @fmt
 
+# Run Clippy and treat warnings as errors.
 lint:
     @lint
 
+# Run tests and doctests for the workspace or a named package.
 test package="":
     @test
 
+# Build workspace documentation and treat warnings as errors.
 doc:
     @doc
 
+# Regenerate the crate catalog in the workspace README.
 catalog:
     @catalog
 
@@ -28,29 +34,38 @@ publish-check package:
 publish package:
     @publish
 
+# Check formatting and the catalog, then run lint and tests.
 check: fmt-check catalog-check lint test
 
+# Check each Cargo feature individually.
 features:
     @features
 
+# Check dependency advisories, licenses, and sources.
 audit:
     @audit
 
+# Generate a workspace LCOV report in target/lcov.info.
 coverage:
     @coverage
 
+# Check a package for breaking API changes against its published version.
 semver package:
     @semver
 
+# Run the checks, feature matrix, documentation build, and dependency audit.
 ci: check features doc audit
 
+# Scaffold a private library crate and register it in the workspace.
 new package:
     @new
 
+# Check formatting without changing files.
 [private]
 fmt-check:
     @fmt-check
 
+# Check that the README catalog is up to date.
 [private]
 catalog-check:
     @catalog-check
