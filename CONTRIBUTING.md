@@ -21,8 +21,8 @@ Maintainers should enable GitHub Actions PR creation, enable squash merging with
 
 ### First publication of each library
 
-1. Choose an available crates.io name and review the package contents with `cargo package -p my-crate --list`. Remove `publish.workspace = true` when ready, run `just catalog`, and run `cargo publish -p my-crate --dry-run`. Release sibling dependencies first.
-2. Merge the reviewed changes. From a clean checkout of that main revision, run `cargo publish -p my-crate` with your crates.io credentials. Ensure the intended maintainers have ownership.
+1. Choose an available crates.io name and review the package contents with `cargo package -p my-crate --list`. Remove `publish.workspace = true` when ready, run `just catalog`, and verify the committed changes with `just publish-check my-crate`. Release sibling dependencies first.
+2. Merge the reviewed changes. From a clean checkout of that main revision, run `just publish my-crate` with your crates.io credentials. If the command fails or is interrupted after upload starts, check crates.io for that exact version before retrying. If the version is already available, verify its packaged `.cargo_vcs_info.json` matches the intended commit and continue with ownership and trusted-publisher setup. Ensure the intended maintainers have ownership.
 3. In the crate's settings, add a [trusted publisher](https://release-plz.dev/docs/github/quickstart) for `misty-forge/rusty-crates` and workflow `release.yml`. Repeat for each new library. Avoid merging a release PR until all public members are registered.
 
 ### Subsequent releases

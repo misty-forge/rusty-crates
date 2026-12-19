@@ -28,6 +28,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         "semver" => {
             CargoTool::SEMVER_CHECKS.run(&["-p", &package.ok_or("expected a package name")?])
         }
+        "publish" | "publish-check" => run(&mut publish_command(
+            &package.ok_or("expected a package name")?,
+            task == "publish-check",
+        )?),
         "new" => new_crate(&package.ok_or("expected a package name")?),
         _ => Err(format!("unknown task {task:?}").into()),
     }
@@ -142,13 +146,29 @@ fn test(package: &str) -> Result<(), Box<dyn Error>> {
         .args(selection))
 }
 
-fn new_crate(name: &str) -> Result<(), Box<dyn Error>> {
+fn validate_crate_name(name: &str) -> Result<(), Box<dyn Error>> {
     let mut bytes = name.bytes();
     if !bytes.next().is_some_and(|byte| byte.is_ascii_lowercase())
         || !bytes.all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'_' | b'-'))
     {
         return Err("Expected a lowercase crate name".into());
     }
+    Ok(())
+}
+
+fn publish_command(package: &str, dry_run: bool) -> Result<Command, Box<dyn Error>> {
+    validate_crate_name(package)?;
+    let mut command = Command::new("cargo");
+    command.args(["publish", "--locked", "--registry", "crates-io"]);
+    if dry_run {
+        command.arg("--dry-run");
+    }
+    command.args(["--package", package]);
+    Ok(command)
+}
+
+fn new_crate(name: &str) -> Result<(), Box<dyn Error>> {
+    validate_crate_name(name)?;
 
     let directory = Path::new("crates").join(name);
     run(Command::new("cargo")
@@ -183,4 +203,31 @@ fn write_scaffold_file(path: &Path, contents: &[u8]) -> std::io::Result<()> {
     file.write_all(contents)?;
     drop(file);
     fs::rename(temporary, path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::publish_command;
+
+    #[test]
+    fn publish_commands_target_one_crate_on_crates_io() {
+        for dry_run in [false, true] {
+            let command = publish_command("example-crate", dry_run).unwrap();
+            let mut expected = vec!["publish", "--locked", "--registry", "crates-io"];
+            if dry_run {
+                expected.push("--dry-run");
+            }
+            expected.extend(["--package", "example-crate"]);
+            assert_eq!(command.get_program(), "cargo");
+            assert!(command.get_args().eq(expected));
+        }
+    }
+
+    #[test]
+    fn publish_rejects_package_patterns() {
+        for package in ["", "*", "example-?", "example-[ab]"] {
+            assert!(publish_command(package, false).is_err(), "{package:?}");
+            assert!(publish_command(package, true).is_err(), "{package:?}");
+        }
+    }
 }

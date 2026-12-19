@@ -20,6 +20,14 @@ doc:
 catalog:
     @catalog
 
+# Verify a crate's package for crates.io.
+publish-check package:
+    @publish-check
+
+# Publish a crate to crates.io using Cargo credentials.
+publish package:
+    @publish
+
 check: fmt-check catalog-check lint test
 
 features:
