@@ -10,7 +10,7 @@ setup:
 fmt:
     @fmt
 
-# Run Clippy and treat warnings as errors.
+# Run Clippy and Tombi lint checks with warnings treated as errors.
 lint:
     @lint
 

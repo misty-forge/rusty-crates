@@ -70,12 +70,12 @@ use syn::{
 #[cfg(not(test))]
 #[proc_macro_derive(SettingsBindings, attributes(settings))]
 pub fn derive_settings_bindings(input: TokenStream) -> TokenStream {
-    expand(syn::parse_macro_input!(input as DeriveInput))
+    expand(&syn::parse_macro_input!(input as DeriveInput))
         .unwrap_or_else(Error::into_compile_error)
         .into()
 }
 
-fn expand(input: DeriveInput) -> Result<Tokens> {
+fn expand(input: &DeriveInput) -> Result<Tokens> {
     let name = &input.ident;
     let settings_type = input
         .attrs

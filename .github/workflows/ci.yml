@@ -31,6 +31,12 @@ jobs:
         with:
           tool: just,cargo-nextest,cargo-hack,cargo-deny,cargo-llvm-cov
       - uses: tombi-toml/setup-tombi@v1.12.1
+      - uses: DavidAnson/markdownlint-cli2-action@3ce8f712b5d8f31acd8e201be6d97e3d2bb23eb7 # v25.1.0
+        with:
+          globs: |
+            **/*.md
+            #**/CHANGELOG.md
+            #**/target/**
       - run: just ci
       - run: just coverage
       - uses: actions/upload-artifact@v6
