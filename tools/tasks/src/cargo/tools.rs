@@ -3,20 +3,20 @@ use std::{
     process::{Command, Stdio},
 };
 
-use super::run;
+use crate::process::run;
 
 #[derive(Clone, Copy)]
-pub(super) struct CargoTool(&'static str);
+pub(crate) struct CargoTool(&'static str);
 
 impl CargoTool {
     const BINSTALL: Self = Self("binstall");
-    pub(super) const NEXTEST: Self = Self("nextest");
-    pub(super) const HACK: Self = Self("hack");
-    pub(super) const LLVM_COV: Self = Self("llvm-cov");
-    pub(super) const DENY: Self = Self("deny");
-    pub(super) const SEMVER_CHECKS: Self = Self("semver-checks");
+    pub(crate) const NEXTEST: Self = Self("nextest");
+    pub(crate) const HACK: Self = Self("hack");
+    pub(crate) const LLVM_COV: Self = Self("llvm-cov");
+    pub(crate) const DENY: Self = Self("deny");
+    pub(crate) const SEMVER_CHECKS: Self = Self("semver-checks");
 
-    pub(super) fn install_all() -> Result<(), Box<dyn Error>> {
+    pub(crate) fn install_all() -> Result<(), Box<dyn Error>> {
         for tool in [
             Self::NEXTEST,
             Self::HACK,
@@ -29,7 +29,7 @@ impl CargoTool {
         Ok(())
     }
 
-    pub(super) fn run(self, args: &[&str]) -> Result<(), Box<dyn Error>> {
+    pub(crate) fn run(self, args: &[&str]) -> Result<(), Box<dyn Error>> {
         self.ensure_installed()?;
         run(self.command().args(args))
     }
@@ -91,7 +91,7 @@ impl CargoTool {
     }
 }
 
-pub(super) fn ensure_llvm_tools() -> Result<(), Box<dyn Error>> {
+pub(crate) fn ensure_llvm_tools() -> Result<(), Box<dyn Error>> {
     let components = Command::new("rustup")
         .args(["component", "list", "--installed"])
         .output()?;

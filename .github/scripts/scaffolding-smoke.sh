@@ -9,6 +9,8 @@ git archive HEAD Cargo.lock justfile README.md LICENSE tools .github/fixtures/sc
     tar -x -C "$fixture"
 mv "$fixture/.github/fixtures/scaffolding/workspace.toml" "$fixture/Cargo.toml"
 cd "$fixture"
+# Refresh the archived lockfile for the fixture's reduced workspace.
+cargo check -p workspace-tasks
 listing=$(just)
 printf '%s\n' "$listing" | grep -E '^    new package[[:space:]]+#'
 printf '%s\n' "$listing" | grep -E '^    test package=""[[:space:]]+#'

@@ -26,7 +26,7 @@ case "$1" in
         ;;
     fmt)
         printf '%s\n' "$*" >> "$TOOL_STATE/calls"
-        exit 42
+        [ "${FAIL_FMT:-}" != 1 ] || exit 42
         ;;
     install)
         [ "$*" = 'install --locked cargo-binstall' ] || exit 90
@@ -85,7 +85,14 @@ case "$*" in
 esac
 MOCK
 
-chmod +x "$fixture/bin/cargo" "$fixture/bin/rustup"
+cat > "$fixture/bin/tombi" <<'MOCK'
+#!/bin/sh
+[ "$1" = format ] || exit 95
+printf 'tombi %s\n' "$*" >> "$TOOL_STATE/calls"
+[ "${FAIL_TOMBI:-}" != 1 ] || exit 44
+MOCK
+
+chmod +x "$fixture/bin/cargo" "$fixture/bin/rustup" "$fixture/bin/tombi"
 export PATH="$fixture/bin:$PATH"
 
 just publish-check example-crate
@@ -125,11 +132,20 @@ assert_installed_once() {
 
 expected_check=$(printf '%s\n' fmt-check catalog-check lint test)
 test "$(just --dry-run check 2>&1)" = "$expected_check"
-if just check; then
+if FAIL_FMT=1 just check; then
     echo 'Expected failed formatting to stop check'
     exit 1
 fi
 test "$(cat "$TOOL_STATE/calls")" = 'fmt --all --check'
+: > "$TOOL_STATE/calls"
+
+just fmt
+if FAIL_TOMBI=1 just fmt-check; then
+    echo 'Expected failed TOML formatting check to fail the recipe'
+    exit 1
+fi
+printf '%s\n' 'fmt --all' 'tombi format' 'fmt --all --check' 'tombi format --check' > "$fixture/expected-fmt"
+diff -u "$fixture/expected-fmt" "$TOOL_STATE/calls"
 : > "$TOOL_STATE/calls"
 
 if FAIL_INSTALL=cargo-binstall just audit; then
