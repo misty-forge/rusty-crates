@@ -1,6 +1,6 @@
 [package]
 name = "clap-settings-derive"
-version = "0.1.3"
+version = "0.1.4"
 edition.workspace = true
 rust-version = "1.85"
 description = "Derive clap argument defaults and settings updates from a configuration struct"

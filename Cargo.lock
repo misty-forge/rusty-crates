@@ -89,7 +89,7 @@ dependencies = [
 
 [[package]]
 name = "clap-color-print"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "clap",
  "color-print",
@@ -99,7 +99,7 @@ dependencies = [
 
 [[package]]
 name = "clap-settings-derive"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "clap",
  "proc-macro2",
@@ -209,7 +209,7 @@ dependencies = [
 
 [[package]]
 name = "enumset-ext"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "clap",
  "enumset",
@@ -220,7 +220,7 @@ dependencies = [
 
 [[package]]
 name = "enumset-serde"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "enumset",
  "serde",
