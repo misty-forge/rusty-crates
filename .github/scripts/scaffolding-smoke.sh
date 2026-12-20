@@ -5,7 +5,8 @@ set -euo pipefail
 repository=$(git rev-parse --show-toplevel)
 fixture=$(mktemp -d)
 trap 'rm -rf "$fixture"' EXIT
-git archive HEAD Cargo.lock justfile README.md LICENSE tools .github/fixtures/scaffolding/workspace.toml |
+git archive HEAD Cargo.lock justfile README.md LICENSE tools crates/wildtext/README.md \
+    .github/fixtures/scaffolding/workspace.toml |
     tar -x -C "$fixture"
 mv "$fixture/.github/fixtures/scaffolding/workspace.toml" "$fixture/Cargo.toml"
 cd "$fixture"
@@ -15,7 +16,16 @@ listing=$(just)
 printf '%s\n' "$listing" | grep -E '^    new package[[:space:]]+#'
 printf '%s\n' "$listing" | grep -E '^    test package=""[[:space:]]+#'
 just new smoke-test-crate
-grep -Fx '# smoke-test-crate' crates/smoke-test-crate/README.md
+check_readme_badges() {
+    local name=$1 readme=$2
+    printf '%s\n' "# $name" '' '[![crates.io][package-img]][package-url]' \
+        "[![Coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmisty-forge%2Frusty-crates%2Fcoverage-badges%2F$name.json)](https://coveralls.io/github/misty-forge/rusty-crates)" |
+        diff -u - <(head -n 4 "$readme")
+    grep -Fx "[package-img]: https://img.shields.io/crates/v/$name.svg" "$readme"
+    grep -Fx "[package-url]: https://crates.io/crates/$name" "$readme"
+}
+check_readme_badges smoke-test-crate crates/smoke-test-crate/README.md
+check_readme_badges wildtext crates/wildtext/README.md
 grep -Fx '//! smoke-test-crate' crates/smoke-test-crate/src/lib.rs
 cmp LICENSE crates/smoke-test-crate/LICENSE
 metadata() { cargo metadata --format-version 1 --no-deps; }

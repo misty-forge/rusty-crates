@@ -9,8 +9,8 @@ The virtual workspace tracks stable Rust and supports Rust 1.85 or newer.
 
 ## Develop a library
 
-1. Run `just new my-crate` from the repository root. Cargo registers the new member automatically. The scaffold inherits `publish = false` through `publish.workspace = true`.
-2. Fill in the description, README, crate docs, examples and tests. Keep the directory and package names identical. Share dependencies through `[workspace.dependencies]`. For dependencies on sibling libraries, specify both a local path and a compatible registry version.
+1. Use `just new my-crate` from the repository root for every new crate, including ports. Cargo registers the new member automatically. The scaffold inherits `publish = false` through `publish.workspace = true` and renders the [crate README template](tools/tasks/templates/crate-readme.md) with the Cargo package name.
+2. Fill in the description, README, crate docs, examples and tests. When bringing over an existing README, move its content into the generated README so the crates.io version badge and per-crate coverage badge stay below the title. Keep the directory and package names identical. Share dependencies through `[workspace.dependencies]`. For dependencies on sibling libraries, specify both a local path and a compatible registry version.
 3. For a library intended for crates.io, enable publication in its initial PR. Follow step 1 under [First publication of each library](#first-publication-of-each-library) and confirm that `just list` includes the crate. Keep the inherited private setting for internal packages or when release staging is explicitly agreed.
 4. Run `just fmt`, `just test my-crate` and `just ci`. Use `just coverage` for an LCOV report. Commit the workspace lockfile and any catalog updates.
 5. Open a PR with a Conventional Commit title such as `fix(my-crate): handle empty input`. Use `feat` for new functionality and `!` for breaking changes. Squash merge using the PR title.
@@ -47,7 +47,7 @@ On pushes to main, release-plz checks for a merged release PR and prepares versi
 
 Keep private packages marked `publish = false`. The release workflow skips both release jobs while all members are private. Only the publishing job receives OIDC permissions.
 
-If scaffolding stops after Cargo registers the crate, finish it in place. Confirm that the package manifest inherits `publish = false` through `publish.workspace = true`. Add `description = ""` under `[package]` if it is missing, and discard any leftover `.tmp` files for the manifest, README, library source, or license. Inspect the files even if they already exist. Restore the README heading (`# my-crate`) and the crate-level doc comment (`//! my-crate`) if either file is incomplete, preserving any later edits. Replace the crate license with a complete copy of the repository `LICENSE`. Run `cargo check -p my-crate` to refresh the workspace lockfile and `just fmt` to format the result.
+If scaffolding stops after Cargo registers the crate, finish it in place. Confirm that the package manifest inherits `publish = false` through `publish.workspace = true`. Add `description = ""` under `[package]` if it is missing, and discard any leftover `.tmp` files for the manifest, README, library source, or license. Inspect the files even if they already exist. Restore any missing README heading and badges from the [crate README template](tools/tasks/templates/crate-readme.md), substituting the package name. Restore the crate-level doc comment (`//! my-crate`) if it is missing. Preserve any later edits. Replace the crate license with a complete copy of the repository `LICENSE`. Run `cargo check -p my-crate` to refresh the workspace lockfile and `just fmt` to format the result.
 
 ### Recover a partial release
 

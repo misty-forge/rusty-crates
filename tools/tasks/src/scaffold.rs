@@ -5,10 +5,8 @@ pub(crate) fn write_files(name: &str, directory: &Path) -> Result<(), Box<dyn Er
     let contents = fs::read_to_string(&manifest)?;
     let contents = contents.replacen("[package]", "[package]\ndescription = \"\"", 1);
     write_scaffold_file(&manifest, contents.as_bytes())?;
-    write_scaffold_file(
-        &directory.join("README.md"),
-        format!("# {name}\n").as_bytes(),
-    )?;
+    let readme = include_str!("../templates/crate-readme.md").replace("{{crate}}", name);
+    write_scaffold_file(&directory.join("README.md"), readme.as_bytes())?;
     write_scaffold_file(
         &directory.join("src/lib.rs"),
         format!("//! {name}\n").as_bytes(),
