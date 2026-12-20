@@ -15,7 +15,7 @@ jobs:
       crates: ${{ steps.split.outputs.crates }}
       artifact-id: ${{ steps.reports.outputs.artifact-id }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: llvm-tools-preview
@@ -46,7 +46,7 @@ jobs:
       matrix:
         crate: ${{ fromJSON(needs.coverage.outputs.crates) }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         id: download
         with:
@@ -79,7 +79,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         id: download
         with:
