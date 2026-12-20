@@ -1,6 +1,6 @@
 [package]
 name = "serde-logfmt"
-version = "0.1.0"
+version = "0.1.1"
 edition.workspace = true
 rust-version = "1.86"
 description = "Deserialize logfmt records with Serde"
