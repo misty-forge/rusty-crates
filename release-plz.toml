@@ -6,6 +6,50 @@ git_release_enable = true
 git_tag_enable = true
 git_tag_name = "{{ package }}-v{{ version }}"
 pr_name = "chore{% if package %}({{ package }}){% endif %}: release{% if version %} v{{ version }}{% endif %}"
+pr_body = """
+## Release summary
+
+| Crate | Previous | Proposed | API compatibility |
+| --- | ---: | ---: | --- |
+{% for release in releases -%}
+| [`{{ release.package }}`](https://github.com/misty-forge/rusty-crates/tree/main/crates/{{ release.package }}) | {% if release.previous_version and release.previous_version != release.next_version %}[{{ release.previous_version }}](https://crates.io/crates/{{ release.package }}/{{ release.previous_version }}){% else %}—{% endif %} | {{ release.next_version }} | {% if release.semver_check == "incompatible" %}Breaking changes{% elif release.semver_check == "compatible" %}Compatible{% else %}—{% endif %} |
+{% endfor -%}
+
+{% for release in releases %}
+{%- if release.breaking_changes %}
+
+### Breaking changes in `{{ release.package }}`
+
+```text
+{{ release.breaking_changes }}
+```
+{% endif -%}
+{% endfor -%}
+
+{% set changelogs -%}
+{% for release in releases -%}
+{% if release.changelog -%}
+### [`{{ release.package }}`](https://github.com/misty-forge/rusty-crates/tree/main/crates/{{ release.package }}) {{ release.next_version }}
+
+{{ release.changelog }}
+
+{% endif -%}
+{% endfor -%}
+{% endset -%}
+{% if changelogs %}
+
+<details>
+<summary>Changelog</summary>
+
+{{ changelogs | trim }}
+
+</details>
+{% endif %}
+
+---
+
+This PR was generated with [release-plz](https://github.com/release-plz/release-plz/).
+"""
 
 [changelog]
 body = """
@@ -14,7 +58,7 @@ body = """
 ### {{ group | upper_first }}
 {% for commit in commits %}
 {%- set scope = commit.scope | default(value="") -%}
-- {% if scope and scope != package %}*({{ scope }})* {% endif %}{% if commit.breaking %}[**breaking**] {% endif %}{{ commit.message | upper_first }}{%- if commit.links %} ({% for link in commit.links %}[{{ link.text }}]({{ link.href }}){% if not loop.last %} {% endif %}{% endfor %}){% endif %}
+- {% if scope and scope != package %}*({{ scope }})* {% endif %}{% if commit.breaking %}[**breaking**] {% endif %}{{ commit.message | upper_first }}{%- if commit.links %} — {% for link in commit.links %}[{{ link.text }}]({{ link.href }}){% if not loop.last %}, {% endif %}{% endfor %}{% endif %}
 {% endfor -%}
 {% endfor %}
 """
