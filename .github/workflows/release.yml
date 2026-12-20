@@ -24,6 +24,8 @@ jobs:
   publish:
     needs: packages
     if: needs.packages.outputs.public == 'true'
+    outputs:
+      releases-created: ${{ steps.release.outputs.releases_created }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -36,6 +38,7 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
       - uses: release-plz/action@9e6a522cd311cdbedafbbb111a9aa82d2f97f90b # v0.5.149
+        id: release
         with:
           command: release
         env:
@@ -83,3 +86,17 @@ jobs:
             gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$pr/labels" \
               -f 'labels[]=release' --silent
           done
+
+  purge-badges:
+    needs: publish
+    # A rerun can find nothing to release if the first attempt published before failing.
+    if: needs.publish.outputs.releases-created == 'true' || github.run_attempt > 1
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Purge release badges from Camo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/purge-readme-badges.sh release
