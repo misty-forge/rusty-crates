@@ -6,6 +6,7 @@ members = [
   "crates/clap-settings-derive",
   "crates/enumset-ext",
   "crates/enumset-serde",
+  "crates/serde-logfmt",
   "crates/svgkit",
   "crates/wildtext",
   "tools/catalog",
