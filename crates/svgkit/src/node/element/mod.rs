@@ -70,8 +70,8 @@ impl Element {
     }
 }
 
-impl fmt::Display for Element {
-    fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+impl Element {
+    fn fmt_element(&self, formatter: &mut fmt::Formatter<'_>, in_text: bool) -> fmt::Result {
         write!(formatter, "<{}", self.name)?;
         let mut attributes = self.attributes.iter().collect::<Vec<_>>();
         attributes.sort_by_key(|pair| pair.0.as_str());
@@ -82,8 +82,15 @@ impl fmt::Display for Element {
             return write!(formatter, "/>");
         }
         write!(formatter, ">")?;
+        let preserves_text =
+            in_text || matches!(self.name.as_str(), tag::Text | tag::TextPath | tag::TSpan);
         let mut bare = false;
         for child in self.children.iter() {
+            if preserves_text {
+                child.fmt_text_content(formatter)?;
+                bare = true;
+                continue;
+            }
             bare = child.is_bare() && !formatter.alternate();
             if !bare {
                 writeln!(formatter)?;
@@ -97,7 +104,17 @@ impl fmt::Display for Element {
     }
 }
 
+impl fmt::Display for Element {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.fmt_element(formatter, false)
+    }
+}
+
 impl Node for Element {
+    fn fmt_text_content(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.fmt_element(formatter, true)
+    }
+
     #[inline]
     fn append<T>(&mut self, node: T)
     where
@@ -209,6 +226,10 @@ macro_rules! implement_nested(
             #[inline]
             fn get_children_mut(&mut self) -> Option<&mut Children> {
                 self.$field_name.get_children_mut().into()
+            }
+
+            fn fmt_text_content(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                self.$field_name.fmt_text_content(formatter)
             }
 
             $(
@@ -527,7 +548,7 @@ implement! {
     }
 
     #[doc = "A [`text`](https://www.w3.org/TR/SVG/text.html#TextElement) element."]
-    struct Text [is_bareable] [T: Into<String>] [inner, content: T] {
+    struct Text [is_bare] [T: Into<String>] [inner, content: T] {
         inner.append(crate::node::Text::new(content));
     }
 
@@ -542,7 +563,7 @@ implement! {
     }
 
     #[doc = "A [`tspan`](https://www.w3.org/TR/SVG/text.html#TextElement) element."]
-    struct TSpan [] [T: Into<String>] [inner, content: T] {
+    struct TSpan [is_bare] [T: Into<String>] [inner, content: T] {
         inner.append(crate::node::Text::new(content));
     }
 }
@@ -568,14 +589,41 @@ mod tests {
             .add(one.get_children()[0].clone())
             .add(one.get_children_mut().pop().unwrap());
 
-        assert_eq!(
-            one.to_string(),
-            "<g>\n<text>\nfoo\n</text>\n<text>\nbar\n</text>\n</g>",
-        );
-        assert_eq!(
-            two.to_string(),
-            "<g>\n<text>\nfoo\n</text>\n<text>\nbuz\n</text>\n</g>",
-        );
+        assert_eq!(one.to_string(), "<g><text>foo</text><text>bar</text></g>",);
+        assert_eq!(two.to_string(), "<g><text>foo</text><text>buz</text></g>",);
+    }
+
+    #[test]
+    fn text_with_tspan_preserves_whitespace() {
+        let text = element::Text::new("before ")
+            .add(element::TSpan::new("inside"))
+            .add(crate::node::Text::new(" after"));
+        let expected = "<text>before <tspan>inside</tspan> after</text>";
+        assert_eq!(text.to_string(), expected);
+        assert_eq!(format!("{text:#}"), expected);
+    }
+
+    #[test]
+    fn text_with_text_path_preserves_whitespace() {
+        let text = element::Text::new("before ")
+            .add(element::TextPath::new("inside"))
+            .add(crate::node::Text::new(" after"));
+        let expected = "<text>before <textPath>inside</textPath> after</text>";
+        assert_eq!(text.to_string(), expected);
+        assert_eq!(format!("{text:#}"), expected);
+    }
+
+    #[test]
+    fn text_with_anchor_does_not_insert_whitespace() {
+        let link = element::Anchor::new()
+            .add(crate::node::Comment::new("note"))
+            .add(element::TSpan::new("b"));
+        let text = element::Text::new("a")
+            .add(link)
+            .add(crate::node::Text::new("c"));
+        let expected = "<text>a<a><!-- note --><tspan>b</tspan></a>c</text>";
+        assert_eq!(text.to_string(), expected);
+        assert_eq!(format!("{text:#}"), expected);
     }
 
     #[test]

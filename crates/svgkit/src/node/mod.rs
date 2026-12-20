@@ -88,6 +88,11 @@ pub trait Node:
     fn is_bareable(&self) -> bool {
         false
     }
+
+    #[doc(hidden)]
+    fn fmt_text_content(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self, formatter)
+    }
 }
 
 #[doc(hidden)]
