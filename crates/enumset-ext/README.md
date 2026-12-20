@@ -1,5 +1,6 @@
 # enumset-ext
 
+[![crates.io][package-img]][package-url]
 [![Coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmisty-forge%2Frusty-crates%2Fcoverage-badges%2Fenumset-ext.json)](https://coveralls.io/github/misty-forge/rusty-crates)
 
 Additional set operations and conversions for
@@ -34,3 +35,6 @@ merges duplicates. Each item, including an empty one, must be accepted by
 - The `clap` feature adds `EnumSet::clap_parser()` for command-line arguments.
 - The `serde` feature lets the wrapper deserialize from either a sequence or a
   comma-separated string using `enumset-serde`.
+
+[package-img]: https://img.shields.io/crates/v/enumset-ext.svg
+[package-url]: https://crates.io/crates/enumset-ext
