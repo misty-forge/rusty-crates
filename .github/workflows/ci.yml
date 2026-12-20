@@ -62,12 +62,61 @@ jobs:
         shell: pwsh
         run: ./.github/scripts/scaffolding-platform.ps1
 
-  msrv:
+  msrv-matrix:
     runs-on: ubuntu-latest
+    outputs:
+      include: ${{ steps.packages.outputs.include }}
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@1.85.0
-      - run: cargo +1.85.0 check --workspace --exclude wildtext-bench --locked --all-targets
+      - id: packages
+        run: |
+          set -o pipefail
+          include=$(cargo metadata --locked --no-deps --format-version 1 | jq -ce '
+            [
+              .packages[]
+              | select(.rust_version != null)
+              | {package: .name, toolchain: (
+                  .rust_version
+                  | if test("^[0-9]+\\.[0-9]+$") then . + ".0" else . end
+                )}
+            ]
+            | group_by(.toolchain)
+            | map({toolchain: .[0].toolchain, packages: map(.package)})
+          ')
+          echo "include=$include" >> "$GITHUB_OUTPUT"
+
+  msrv-version:
+    needs: msrv-matrix
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.msrv-matrix.outputs.include) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ matrix.toolchain }}
+      - env:
+          PACKAGES: ${{ toJSON(matrix.packages) }}
+          TOOLCHAIN: ${{ matrix.toolchain }}
+        run: |
+          packages=$(jq -er '.[]' <<< "$PACKAGES")
+          args=()
+          while IFS= read -r package; do
+            args+=(--package "$package")
+          done <<< "$packages"
+          cargo "+$TOOLCHAIN" check --locked --all-targets "${args[@]}"
+
+  msrv:
+    if: always()
+    needs: [msrv-matrix, msrv-version]
+    runs-on: ubuntu-latest
+    env:
+      MATRIX_RESULT: ${{ needs.msrv-matrix.result }}
+      CHECK_RESULT: ${{ needs.msrv-version.result }}
+    steps:
+      - run: test "$MATRIX_RESULT" = success && test "$CHECK_RESULT" = success
 
   compatibility:
     if: github.event_name == 'schedule'
