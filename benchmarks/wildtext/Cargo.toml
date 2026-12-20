@@ -12,10 +12,10 @@ harness = false
 name = "comparison"
 
 [dev-dependencies]
-glob.workspace = true
-globset.workspace = true
-wildmatch.workspace = true
-wildtext = { path = "../../crates/wildtext" }
+glob = "0.3.4"
+globset = "0.4.22"
+wildmatch = "2.7"
+wildtext = { path = "../../crates/wildtext", version = "0.1.0" }
 
 [lints]
 workspace = true

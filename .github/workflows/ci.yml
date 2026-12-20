@@ -71,18 +71,8 @@ jobs:
       - id: packages
         run: |
           set -o pipefail
-          include=$(cargo metadata --locked --no-deps --format-version 1 | jq -ce '
-            [
-              .packages[]
-              | select(.rust_version != null)
-              | {package: .name, toolchain: (
-                  .rust_version
-                  | if test("^[0-9]+\\.[0-9]+$") then . + ".0" else . end
-                )}
-            ]
-            | group_by(.toolchain)
-            | map({toolchain: .[0].toolchain, packages: map(.package)})
-          ')
+          include=$(cargo metadata --locked --no-deps --format-version 1 |
+            jq -ce -f .github/msrv-matrix.jq)
           echo "include=$include" >> "$GITHUB_OUTPUT"
 
   msrv-version:
