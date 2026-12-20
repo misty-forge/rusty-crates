@@ -1,0 +1,17 @@
+[package]
+name = "serde-logfmt"
+version = "0.1.0"
+edition.workspace = true
+rust-version = "1.86"
+description = "Deserialize logfmt records with Serde"
+repository.workspace = true
+license.workspace = true
+
+[dependencies]
+serde = { version = "~1.0", features = ["derive"] }
+
+[dev-dependencies]
+rstest = "0.29"
+
+[lints]
+workspace = true
