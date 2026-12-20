@@ -6,6 +6,8 @@ rust-version = "1.85"
 description = "Derive clap argument defaults and settings updates from a configuration struct"
 repository.workspace = true
 license.workspace = true
+keywords = ["clap", "cli", "configuration", "defaults", "derive"]
+categories = ["command-line-interface", "config"]
 
 [lib]
 proc-macro = true
