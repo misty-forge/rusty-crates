@@ -1,13 +1,13 @@
 use std::{error::Error, process::Command};
 
-use crate::process::{run as run_command, run_quietly};
+use crate::process;
 
 pub(crate) fn run(options: &[&str]) -> Result<(), Box<dyn Error>> {
-    run_command(&mut catalog_command(options))
+    process::run(&mut catalog_command(options))
 }
 
 pub(crate) fn list() -> Result<(), Box<dyn Error>> {
-    run_quietly(&mut catalog_command(&["--list"]))
+    process::run_quietly(&mut catalog_command(&["--list"]))
 }
 
 fn catalog_command(options: &[&str]) -> Command {

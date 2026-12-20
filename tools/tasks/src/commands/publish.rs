@@ -1,9 +1,9 @@
 use std::{error::Error, process::Command};
 
-use crate::{cargo::validate_crate_name, process::run as run_command};
+use crate::{cargo::validate_crate_name, process};
 
 pub(crate) fn run(package: &str, dry_run: bool) -> Result<(), Box<dyn Error>> {
-    run_command(&mut publish_command(package, dry_run)?)
+    process::run(&mut publish_command(package, dry_run)?)
 }
 
 fn publish_command(package: &str, dry_run: bool) -> Result<Command, Box<dyn Error>> {

@@ -1,8 +1,8 @@
 use std::{error::Error, process::Command};
 
-use crate::process::run as run_command;
+use crate::process;
 
 pub(crate) fn run(options: &[&str]) -> Result<(), Box<dyn Error>> {
-    run_command(Command::new("cargo").args(["fmt", "--all"]).args(options))?;
-    run_command(Command::new("tombi").arg("format").args(options))
+    process::run(Command::new("cargo").args(["fmt", "--all"]).args(options))?;
+    process::run(Command::new("tombi").arg("format").args(options))
 }

@@ -1,12 +1,12 @@
 use std::{error::Error, fs, io::Write, path::Path, process::Command};
 
-use crate::{cargo::validate_crate_name, process::run as run_command};
+use crate::{cargo::validate_crate_name, process};
 
 pub(crate) fn run(name: &str) -> Result<(), Box<dyn Error>> {
     validate_crate_name(name)?;
 
     let directory = Path::new("crates").join(name);
-    run_command(
+    process::run(
         Command::new("cargo")
             .args(["new", "--lib", "--vcs", "none"])
             .arg(&directory),
@@ -26,8 +26,8 @@ pub(crate) fn run(name: &str) -> Result<(), Box<dyn Error>> {
     )?;
     write_scaffold_file(&directory.join("LICENSE"), &fs::read("LICENSE")?)?;
 
-    run_command(Command::new("cargo").args(["check", "-p", name]))?;
-    run_command(
+    process::run(Command::new("cargo").args(["check", "-p", name]))?;
+    process::run(
         Command::new("tombi")
             .args(["format", "Cargo.toml"])
             .arg(manifest),
