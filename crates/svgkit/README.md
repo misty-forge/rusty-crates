@@ -5,7 +5,7 @@
 
 SVG composer and parser for Rust.
 
-svgkit is a fork of [bodoni/svg](https://github.com/bodoni/svg) created to continue maintenance after upstream development slowed. It is based on [upstream commit d58e918](https://github.com/bodoni/svg/commit/d58e91878b98f061b280caa0ab95bb460f2e422e).
+Crate [svgkit](https://crates.io/crates/svgkit) is a fork of [svg](https://crates.io/crates/svg) created to continue maintenance after upstream development slowed. It is based on [upstream commit d58e918](https://github.com/bodoni/svg/commit/d58e91878b98f061b280caa0ab95bb460f2e422e).
 
 ## Compose an SVG
 
