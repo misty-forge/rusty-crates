@@ -21,6 +21,7 @@ for attempt in 1 2 3; do
         git fetch --no-tags origin "$parent"
         # Record each successful source revision even if the JSON is identical.
         if [[ $(git show -s --format=%s "$parent") == "$message" && $(git rev-parse "$parent^{tree}") == "$tree" ]]; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
             exit 0
         fi
         parents=(-p "$parent")
@@ -39,6 +40,7 @@ for attempt in 1 2 3; do
         -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
         commit-tree "$tree" "${parents[@]}" -m "$message")
     if git push --force-with-lease="$badge_ref:$parent" origin "$commit:$badge_ref"; then
+        echo "published=true" >> "$GITHUB_OUTPUT"
         exit 0
     fi
 done

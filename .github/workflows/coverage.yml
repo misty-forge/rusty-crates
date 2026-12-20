@@ -75,6 +75,8 @@ jobs:
   badges:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [coverage, finalize]
+    outputs:
+      published: ${{ steps.publish.outputs.published }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -89,4 +91,18 @@ jobs:
         if: failure() && steps.download.outcome == 'failure'
         run: echo '::notice::If the coverage artifact is missing, re-run all jobs to regenerate it.'
       - name: Publish crate badge data
+        id: publish
         run: bash .github/scripts/publish-coverage-badges.sh "$RUNNER_TEMP/coverage"
+
+  purge-badges:
+    needs: badges
+    if: needs.badges.outputs.published == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Purge coverage badges from Camo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/purge-readme-badges.sh coverage
