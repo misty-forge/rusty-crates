@@ -29,7 +29,12 @@ check_readme_badges wildtext crates/wildtext/README.md
 grep -Fx '//! smoke-test-crate' crates/smoke-test-crate/src/lib.rs
 cmp LICENSE crates/smoke-test-crate/LICENSE
 metadata() { cargo metadata --format-version 1 --no-deps; }
-metadata | jq -e '.packages[] | select(.name == "smoke-test-crate" and .publish == [] and .rust_version == "1.85" and .edition == "2024")'
+metadata | jq -e '.packages[] | select(.name == "smoke-test-crate" and .publish == [] and .rust_version == null and .edition == "2024")'
+if metadata | jq -ce -f "$repository/.github/msrv-matrix.jq" > msrv.out 2> msrv.err; then
+    exit 1
+fi
+test ! -s msrv.out
+grep -F 'missing package.rust-version: smoke-test-crate' msrv.err
 # Selecting the smoke package must exclude both kinds of tests in its sibling.
 just new unselected-crate
 cat > crates/unselected-crate/src/lib.rs <<'EOF'

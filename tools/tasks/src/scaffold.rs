@@ -3,11 +3,7 @@ use std::{error::Error, fs, io::Write, path::Path};
 pub(crate) fn write_files(name: &str, directory: &Path) -> Result<(), Box<dyn Error>> {
     let manifest = directory.join("Cargo.toml");
     let contents = fs::read_to_string(&manifest)?;
-    let contents = contents.replacen(
-        "[package]",
-        "[package]\ndescription = \"\"\nrust-version = \"1.85\"",
-        1,
-    );
+    let contents = contents.replacen("[package]", "[package]\ndescription = \"\"", 1);
     write_scaffold_file(&manifest, contents.as_bytes())?;
     let readme = include_str!("../templates/crate-readme.md").replace("{{crate}}", name);
     write_scaffold_file(&directory.join("README.md"), readme.as_bytes())?;
