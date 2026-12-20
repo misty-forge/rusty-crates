@@ -627,6 +627,17 @@ mod tests {
     }
 
     #[test]
+    fn unassign_removes_only_the_named_attribute() {
+        use crate::node::Node;
+
+        let mut rectangle = Rectangle::new().set("width", 10).set("height", 20);
+        Node::unassign(&mut rectangle, "width");
+        Node::unassign(&mut rectangle, "missing");
+
+        assert_eq!(rectangle.to_string(), r#"<rect height="20"/>"#);
+    }
+
+    #[test]
     fn element_display() {
         use crate::node::Node;
 
