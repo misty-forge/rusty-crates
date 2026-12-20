@@ -43,6 +43,18 @@ pub trait Node:
     {
     }
 
+    /// Remove the named attribute if this node exposes mutable attributes.
+    #[inline]
+    fn unassign<T>(&mut self, name: T)
+    where
+        Self: Sized,
+        T: AsRef<str>,
+    {
+        if let Some(attributes) = self.get_attributes_mut() {
+            attributes.remove(name.as_ref());
+        }
+    }
+
     /// Return the name.
     fn get_name(&self) -> &str;
 
