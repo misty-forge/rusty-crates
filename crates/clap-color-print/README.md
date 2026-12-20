@@ -1,5 +1,6 @@
 # clap-color-print
 
+[![crates.io][package-img]][package-url]
 [![Coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmisty-forge%2Frusty-crates%2Fcoverage-badges%2Fclap-color-print.json)](https://coveralls.io/github/misty-forge/rusty-crates)
 
 Use [color-print] markup in [clap] argument help written as Rust doc comments.
@@ -30,3 +31,5 @@ The generated code uses `color_print::cstr!` from your application's dependencie
 
 [clap]: https://crates.io/crates/clap
 [color-print]: https://crates.io/crates/color-print
+[package-img]: https://img.shields.io/crates/v/clap-color-print.svg
+[package-url]: https://crates.io/crates/clap-color-print

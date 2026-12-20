@@ -1,5 +1,6 @@
 # enumset-serde
 
+[![crates.io][package-img]][package-url]
 [![Coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmisty-forge%2Frusty-crates%2Fcoverage-badges%2Fenumset-serde.json)](https://coveralls.io/github/misty-forge/rusty-crates)
 
 Deserialize an [enumset](https://crates.io/crates/enumset) from a Serde
@@ -31,3 +32,6 @@ assert_eq!(config.modes, Mode::Read | Mode::Write);
 An empty sequence gives an empty set. Repeated values are merged. Each
 comma-separated item is trimmed and passed to the enum's deserializer, which
 determines whether empty or unknown items are valid.
+
+[package-img]: https://img.shields.io/crates/v/enumset-serde.svg
+[package-url]: https://crates.io/crates/enumset-serde

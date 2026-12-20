@@ -1,5 +1,6 @@
 # clap-settings-derive
 
+[![crates.io][package-img]][package-url]
 [![Coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmisty-forge%2Frusty-crates%2Fcoverage-badges%2Fclap-settings-derive.json)](https://coveralls.io/github/misty-forge/rusty-crates)
 
 Use application settings as defaults for clap arguments and apply parsed values
@@ -111,3 +112,6 @@ overrides the default in `args.format` for the current run.
 
 If you omit `--profile`, clap uses the configured profile when present.
 Without either value, `args.profile` is `None`.
+
+[package-img]: https://img.shields.io/crates/v/clap-settings-derive.svg
+[package-url]: https://crates.io/crates/clap-settings-derive
