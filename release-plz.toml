@@ -31,7 +31,11 @@ pr_body = """
 {% if release.changelog -%}
 ### [`{{ release.package }}`](https://github.com/misty-forge/rusty-crates/tree/main/crates/{{ release.package }}) {{ release.next_version }}
 
+<blockquote>
+
 {{ release.changelog }}
+
+</blockquote>
 
 {% endif -%}
 {% endfor -%}
