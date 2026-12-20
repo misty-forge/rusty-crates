@@ -21,7 +21,7 @@ jobs:
           components: llvm-tools-preview
       - uses: taiki-e/install-action@v2
         with:
-          tool: just,cargo-llvm-cov
+          tool: just@1.60.0,cargo-llvm-cov@0.9.4
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: false

@@ -29,7 +29,7 @@ jobs:
           components: clippy,rustfmt
       - uses: taiki-e/install-action@v2
         with:
-          tool: just,cargo-nextest,cargo-hack,cargo-deny
+          tool: just@1.60.0,cargo-nextest@0.9.154,cargo-hack@0.6.48,cargo-deny@0.22.3
       - uses: tombi-toml/setup-tombi@v1.12.1
       - uses: DavidAnson/markdownlint-cli2-action@3ce8f712b5d8f31acd8e201be6d97e3d2bb23eb7 # v25.1.0
         with:
@@ -53,7 +53,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: taiki-e/install-action@v2
         with:
-          tool: just,cargo-nextest
+          tool: just@1.60.0,cargo-nextest@0.9.154
       - uses: tombi-toml/setup-tombi@v1.12.1
       - run: just test
       - name: Exercise private crate scaffolding
