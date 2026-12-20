@@ -3,6 +3,7 @@ release_always = false
 semver_check = true
 changelog_update = true
 git_release_enable = true
+git_tag_enable = true
 git_tag_name = "{{ package }}-v{{ version }}"
 pr_name = "chore{% if package %}({{ package }}){% endif %}: release{% if version %} v{{ version }}{% endif %}"
 
