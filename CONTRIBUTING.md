@@ -32,6 +32,8 @@ The coverage workflow runs Ruff lint and formatting checks, Pylint's `redefined-
 ## Enable releases
 
 Maintainers should enable GitHub Actions PR creation, enable squash merging with PR titles, require passing checks on main and install Renovate for this repository. If GitHub requires approval to run CI for a bot PR, approve the run before merging.
+Confirm Renovate has access to the repository and verify its first run creates a Dependency Dashboard.
+Routine update branches and lockfile maintenance are scheduled before 04:00 UTC on Mondays.
 
 ### First publication of each library
 
