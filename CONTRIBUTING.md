@@ -19,7 +19,9 @@ CI checks formatting, the README catalog, Clippy, TOML, Markdown, tests, doctest
 
 The Coverage workflow runs on pull requests and pushes to `main`, and can also be run manually. It measures coverage with the full workspace test suite and publishes each crate's report as a subproject in [Coveralls](https://coveralls.io/github/misty-forge/rusty-crates). The workflow summary shows line coverage per crate, and the `coverage-<attempt>` artifact contains the crate LCOV files. Uploads use the built-in GitHub Actions token. To enable PR comments and status updates, connect the repository in Coveralls and review its notification settings.
 
-If a publish job fails because the coverage artifact was deleted or expired, select **Re-run all jobs** to regenerate it.
+If a Coveralls upload or badge job fails because the coverage artifact was deleted or expired, select **Re-run all jobs** to regenerate it.
+
+The root README shows the repository-wide Coveralls badge. Library READMEs use Shields to display each crate's line coverage from the workflow summary. A successful push run on `main` publishes the badge JSON files to the `coverage-badges` branch after Coveralls finalizes. The crate badges become available after the first such run and show the latest published snapshot. When `main` advances during publication, that snapshot can remain visible until the newer run publishes its results.
 
 ## Python scripts
 

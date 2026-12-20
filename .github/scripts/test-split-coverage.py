@@ -33,9 +33,10 @@ class SplitCoverageTest(unittest.TestCase):
                 ],
             }
             parent = "SF:crates/parent/src/lib.rs\nDA:1,1\nLF:1\nLH:1\nend_of_record\n"
+            sibling = "SF:crates/parent/src/other.rs\nDA:1,0\nLF:1\nLH:0\nend_of_record\n"
             nested = "SF:crates/parent/nested/src/lib.rs\nDA:1,0\nDA:2,1\nLF:2\nLH:1\nend_of_record\n"
             source = root / "lcov.info"
-            source.write_text(parent.replace("SF:", f"SF:{root}/") + nested)
+            source.write_text(parent.replace("SF:", f"SF:{root}/") + nested + sibling, encoding="utf-8")
             output, summary, matrix = (root / name for name in ("reports", "summary", "matrix"))
             script = Path(__file__).with_name("split-coverage.py")
             with (
@@ -45,13 +46,21 @@ class SplitCoverageTest(unittest.TestCase):
             ):
                 runpy.run_path(str(script), run_name="__main__")
 
-            self.assertEqual({path.name for path in output.iterdir()}, {"parent.lcov", "nested.lcov"})
-            self.assertEqual((output / "parent.lcov").read_text(), parent)
+            self.assertEqual(
+                {path.name for path in output.iterdir()},
+                {"parent.lcov", "nested.lcov", "parent.json", "nested.json", "empty.json"},
+            )
+            self.assertEqual((output / "parent.lcov").read_text(encoding="utf-8"), parent + sibling)
             self.assertEqual((output / "nested.lcov").read_text(), nested)
-            self.assertIn("| `parent` | 1/1 | 100.00% |", summary.read_text())
+            self.assertIn("| `parent` | 1/2 | 50.00% |", summary.read_text(encoding="utf-8"))
             self.assertIn("| `nested` | 1/2 | 50.00% |", summary.read_text())
             self.assertIn("| `empty` | 0/0 | No data |", summary.read_text())
             self.assertEqual(matrix.read_text(), 'crates=["nested", "parent"]\n')
+            for name, percentage in {"parent": "50.00%", "nested": "50.00%", "empty": "No data"}.items():
+                self.assertEqual(
+                    json.loads((output / f"{name}.json").read_text(encoding="utf-8")),
+                    {"schemaVersion": 1, "label": "line coverage", "message": percentage},
+                )
 
 
 if __name__ == "__main__":

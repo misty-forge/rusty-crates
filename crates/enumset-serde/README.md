@@ -1,5 +1,7 @@
 # enumset-serde
 
+[![Coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmisty-forge%2Frusty-crates%2Fcoverage-badges%2Fenumset-serde.json)](https://coveralls.io/github/misty-forge/rusty-crates)
+
 Deserialize an [enumset](https://crates.io/crates/enumset) from a Serde
 sequence or a comma-separated string. The same field can accept either
 representation. The data format must support `deserialize_any`.

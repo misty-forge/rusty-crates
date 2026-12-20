@@ -27,6 +27,7 @@ jobs:
           enable-cache: false
       - run: uv run --script .github/scripts/lint-python.py
       - run: uv run --script .github/scripts/test-split-coverage.py
+      - run: bash .github/scripts/test-publish-coverage-badges.sh
       - run: just coverage
       - id: split
         run: uv run --script .github/scripts/split-coverage.py target/lcov.info target/coverage-by-crate
@@ -34,7 +35,7 @@ jobs:
         id: reports
         with:
           name: coverage-${{ github.run_attempt }}
-          path: target/coverage-by-crate/*.lcov
+          path: target/coverage-by-crate/
           if-no-files-found: error
 
   publish:
@@ -70,3 +71,22 @@ jobs:
         uses: coverallsapp/github-action@v2
         with:
           parallel-finished: true
+
+  badges:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [coverage, finalize]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v8
+        id: download
+        with:
+          artifact-ids: ${{ needs.coverage.outputs.artifact-id }}
+          path: ${{ runner.temp }}/coverage
+      - name: Explain how to regenerate missing reports
+        if: failure() && steps.download.outcome == 'failure'
+        run: echo '::notice::If the coverage artifact is missing, re-run all jobs to regenerate it.'
+      - name: Publish crate badge data
+        run: bash .github/scripts/publish-coverage-badges.sh "$RUNNER_TEMP/coverage"

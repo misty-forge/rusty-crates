@@ -70,6 +70,8 @@ def main() -> None:
     for name, (hit, total) in sorted(counts.items()):
         percentage = f"{100 * hit / total:.2f}%" if total else "No data"
         summary.append(f"| `{name}` | {hit}/{total} | {percentage} |")
+        badge = {"schemaVersion": 1, "label": "line coverage", "message": percentage}
+        (output / f"{name}.json").write_text(json.dumps(badge) + "\n", encoding="utf-8")
     with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as stream:
         stream.write("\n".join(summary) + "\n")
     with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as stream:

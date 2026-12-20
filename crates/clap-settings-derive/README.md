@@ -1,5 +1,7 @@
 # clap-settings-derive
 
+[![Coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmisty-forge%2Frusty-crates%2Fcoverage-badges%2Fclap-settings-derive.json)](https://coveralls.io/github/misty-forge/rusty-crates)
+
 Use application settings as defaults for clap arguments and apply parsed values
 back to the settings fields you bind.
 
