@@ -42,7 +42,7 @@ pattern and cycles through two matches and two misses. The workloads use syntax
 shared by all four libraries. Newer `globset` releases require Rust 1.88.
 
 ```sh
-cargo bench --locked -p wildtext --bench comparison
+cargo bench --locked -p wildtext-bench --bench comparison
 ```
 
 [package-img]: https://img.shields.io/crates/v/wildtext.svg

@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = [
+  "benchmarks/wildtext",
   "crates/clap-color-print",
   "crates/clap-settings-derive",
   "crates/enumset-ext",
