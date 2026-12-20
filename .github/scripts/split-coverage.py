@@ -13,6 +13,17 @@ import sys
 from pathlib import Path
 
 
+def badge_color(hit: int, total: int) -> str:
+    """Select a Shields color from the fraction of covered lines."""
+    if not total:
+        return "lightgrey"
+    if 100 * hit >= 90 * total:
+        return "green"
+    if 100 * hit >= 70 * total:
+        return "yellow"
+    return "red"
+
+
 def main() -> None:
     """Write the crate reports and GitHub Actions outputs."""
     source, output = map(Path, sys.argv[1:])
@@ -70,7 +81,7 @@ def main() -> None:
     for name, (hit, total) in sorted(counts.items()):
         percentage = f"{100 * hit / total:.2f}%" if total else "No data"
         summary.append(f"| `{name}` | {hit}/{total} | {percentage} |")
-        badge = {"schemaVersion": 1, "label": "coverage", "message": percentage}
+        badge = {"schemaVersion": 1, "label": "coverage", "message": percentage, "color": badge_color(hit, total)}
         (output / f"{name}.json").write_text(json.dumps(badge) + "\n", encoding="utf-8")
     with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as stream:
         stream.write("\n".join(summary) + "\n")
