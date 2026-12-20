@@ -18,6 +18,13 @@ from unittest.mock import patch
 class SplitCoverageTest(unittest.TestCase):
     """Exercise the splitter against a small workspace report."""
 
+    def test_badge_color_uses_unrounded_coverage(self) -> None:
+        """Keep values that round up to a cutoff in the lower color band."""
+        script = Path(__file__).with_name("split-coverage.py")
+        color = runpy.run_path(str(script))["badge_color"]
+        self.assertEqual(color(13_999, 20_000), "red")
+        self.assertEqual(color(17_999, 20_000), "yellow")
+
     def test_assigns_each_record_to_its_crate_and_reports_line_coverage(self) -> None:
         """Keep crate ownership, line counts, and output names aligned."""
         with tempfile.TemporaryDirectory() as directory:
