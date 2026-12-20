@@ -38,6 +38,8 @@ jobs:
             #**/CHANGELOG.md
             #**/target/**
       - run: just ci
+      - name: Exercise wildcard comparison benchmarks
+        run: cargo bench --locked -p wildtext-bench --bench comparison
       - name: Exercise private crate scaffolding
         run: bash .github/scripts/scaffolding-smoke.sh
       - name: Exercise on-demand Cargo tool setup
@@ -65,7 +67,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.85.0
-      - run: cargo +1.85.0 check --workspace --locked --all-targets
+      - run: cargo +1.85.0 check --workspace --exclude wildtext-bench --locked --all-targets
 
   compatibility:
     if: github.event_name == 'schedule'

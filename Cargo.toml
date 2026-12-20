@@ -9,6 +9,7 @@ members = [
   "crates/wildtext",
   "tools/catalog",
   "tools/tasks",
+  "tools/wildtext-bench",
 ]
 
 [workspace.package]

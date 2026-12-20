@@ -1,11 +1,11 @@
 # Contributing to Rusty Crates
 
 Use rustup, [just](https://just.systems/) 1.52 or newer, and [Tombi](https://tombi-toml.github.io/tombi/).
-The recipes run through stable Rust on Linux, macOS, and Windows without Bash or a POSIX shell.
+The recipes use the Rust toolchain pinned in `rust-toolchain.toml` on Linux, macOS, and Windows without Bash or a POSIX shell. Renovate proposes updates to that pin.
 Run `just` to list recipes. Recipes install missing Cargo tools from prebuilt binaries with `cargo binstall` on first use. If a binary is unavailable for your platform, install that tool from source before rerunning the recipe. The first recipe that needs Binstall bootstraps it with `cargo install --locked cargo-binstall` if needed. The coverage recipe also installs the LLVM tools component through rustup. Run `just setup` to install all of these tools ahead of time.
 Use `just list` to list publishable workspace packages and `just semver my-crate`
 to check a published package against its previous release.
-The virtual workspace tracks stable Rust and supports Rust 1.85 or newer.
+The libraries support Rust 1.85 or newer. The private `wildtext-bench` workspace member uses the development toolchain and is excluded from the Rust 1.85 CI job.
 
 ## Develop a library
 

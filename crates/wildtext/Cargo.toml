@@ -9,18 +9,11 @@ license.workspace = true
 keywords = ["matching", "pattern", "utf8", "wildcard"]
 categories = ["text-processing"]
 
-[[bench]]
-harness = false
-name = "comparison"
-
 [dependencies]
 memchr.workspace = true
 
 [dev-dependencies]
-glob.workspace = true
-globset.workspace = true
 rstest.workspace = true
-wildmatch.workspace = true
 
 [lints]
 workspace = true
