@@ -5,6 +5,7 @@ members = [
   "crates/clap-settings-derive",
   "crates/enumset-ext",
   "crates/enumset-serde",
+  "crates/wildtext",
   "tools/catalog",
 ]
 
@@ -20,11 +21,16 @@ clap = "4.6"
 color-print = "0.3.7"
 enumset = "1.1.15"
 enumset-serde = { path = "crates/enumset-serde", version = "0.1.0" }
+glob = "0.3.4"
+globset = "0.4.19"
+memchr = "2.8"
 proc-macro2 = "1.0.107"
 quote = "1.0.47"
+rstest = { version = "0.27", default-features = false }
 serde = "1"
 serde_json = "1.0.145"
 syn = "2.0.119"
+wildmatch = "2.7"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }

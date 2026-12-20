@@ -1,0 +1,26 @@
+[package]
+name = "wildtext"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+description = "UTF-8 string matching with wildcard patterns"
+repository.workspace = true
+license.workspace = true
+keywords = ["matching", "pattern", "utf8", "wildcard"]
+categories = ["text-processing"]
+
+[[bench]]
+harness = false
+name = "comparison"
+
+[dependencies]
+memchr.workspace = true
+
+[dev-dependencies]
+glob.workspace = true
+globset.workspace = true
+rstest.workspace = true
+wildmatch.workspace = true
+
+[lints]
+workspace = true
