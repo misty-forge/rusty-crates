@@ -15,14 +15,15 @@
   "packageRules": [
     {
       "matchManagers": ["cargo"],
-      "matchUpdateTypes": ["minor", "patch"],
-      "groupName": "compatible Rust dependencies"
+      "matchUpdateTypes": ["major", "minor", "patch"],
+      "automerge": false
     },
     {
       "matchManagers": ["cargo"],
       "matchUpdateTypes": ["minor", "patch"],
-      "matchCurrentVersion": "/^0/",
-      "groupName": "pre-1.0 Rust minor and patch updates"
+      "matchIsBreaking": false,
+      "groupName": "compatible Rust dependencies",
+      "automerge": true
     },
     {
       "matchUpdateTypes": ["pin", "pinDigest"],
