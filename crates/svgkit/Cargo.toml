@@ -2,7 +2,7 @@
 name = "svgkit"
 version = "0.1.0"
 edition.workspace = true
-rust-version.workspace = true
+rust-version = "1.85"
 description = "SVG composer and parser for Rust"
 readme = "README.md"
 repository.workspace = true
