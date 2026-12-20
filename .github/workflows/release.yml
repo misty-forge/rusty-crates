@@ -58,3 +58,28 @@ jobs:
           command: release-pr
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  label-release-pr:
+    needs: release-pr
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Apply release label
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          # Keep label failures separate so this job can be retried without rerunning release-plz.
+          prs=$(gh api --method GET --paginate "repos/$GITHUB_REPOSITORY/pulls" \
+            -f state=open -f base="$GITHUB_REF_NAME" -f per_page=100 \
+            --jq '.[] | select(
+              .user.login == "github-actions[bot]" and
+              .head.repo.full_name == .base.repo.full_name and
+              (.head.ref | startswith("release-plz-")) and
+              ([.labels[].name] | index("release") == null)
+            ) | .number')
+          for pr in $prs; do
+            gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$pr/labels" \
+              -f 'labels[]=release' --silent
+          done
