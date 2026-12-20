@@ -6,6 +6,8 @@ rust-version = "1.85"
 description = "Style clap argument help with color-print markup in doc comments"
 repository.workspace = true
 license.workspace = true
+keywords = ["clap", "cli", "color-print", "help-text", "proc-macro"]
+categories = ["command-line-interface"]
 
 [lib]
 proc-macro = true

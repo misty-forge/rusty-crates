@@ -6,6 +6,8 @@ rust-version = "1.85"
 description = "Set operations and string conversions for enumset with optional clap and Serde support"
 repository.workspace = true
 license.workspace = true
+keywords = ["bitset", "clap", "enumset", "serde", "set-operations"]
+categories = ["data-structures"]
 
 [features]
 clap = ["dep:clap"]

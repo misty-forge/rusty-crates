@@ -6,6 +6,8 @@ rust-version = "1.85"
 description = "Deserialize enumset values from sequences and comma-separated strings"
 repository.workspace = true
 license.workspace = true
+keywords = ["comma-separated", "deserialization", "enumset", "serde"]
+categories = ["encoding"]
 
 [dependencies]
 enumset = "1.1.15"
