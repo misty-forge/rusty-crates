@@ -1,5 +1,7 @@
 # clap-color-print
 
+[![Coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmisty-forge%2Frusty-crates%2Fcoverage-badges%2Fclap-color-print.json)](https://coveralls.io/github/misty-forge/rusty-crates)
+
 Use [color-print] markup in [clap] argument help written as Rust doc comments.
 
 Add `clap` with its `derive` feature, `color-print`, and `clap-color-print`

@@ -1,0 +1,69 @@
+# Configuration for the Python scripts documented in CONTRIBUTING.md.
+# The scripts declare their dependencies inline.
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_unreachable = true
+enable_error_code = [
+  "deprecated",
+  "explicit-override",
+  "ignore-without-code",
+  "possibly-undefined",
+  "redundant-expr",
+  "redundant-self",
+  "truthy-bool",
+  "truthy-iterable",
+  "unused-awaitable",
+]
+
+[tool.pylint.main]
+persistent = false
+
+[tool.pylint.messages_control]
+disable = ["all"]
+enable = ["redefined-outer-name"]
+
+[tool.pylint.reports]
+score = false
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["ALL"]
+# Preview rules are enabled one by one, so that a ruff update adds none of them on its own.
+preview = true
+explicit-preview-rules = true
+# Text read or written in the encoding of the locale, which is not UTF-8 on Windows.
+extend-select = ["PLW1514"]
+ignore = [
+  # Conflicts with D211 (no blank line before a class docstring), which is kept.
+  "D203",
+  # Conflicts with D212 (the summary on the first line of a multi-line docstring), which is kept.
+  "D213",
+  # Conflict with the formatter, see https://docs.astral.sh/ruff/formatter/#conflicting-lint-rules.
+  "COM812",
+  "ISC001",
+  # The scripts are command line tools, whose output is what they print.
+  "T201",
+  # The scripts run git, gh, cargo and other tools found on PATH, with arguments from a list and never a shell, which is
+  # what these rules flag: every call to subprocess and every program not given by its full path.
+  "S603",
+  "S607",
+  # The scripts are not packages, they import modules from their own directory.
+  "INP001",
+  # The repository has no copyright notices in source files.
+  "CPY001",
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+# Keep standard-library unittest assertions in the standalone regression scripts.
+"**/test-*.py" = ["PT009"]
+
+[tool.ruff.format]
+docstring-code-format = true

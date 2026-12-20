@@ -26,10 +26,10 @@ jobs:
       - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: clippy,rustfmt,llvm-tools-preview
+          components: clippy,rustfmt
       - uses: taiki-e/install-action@v2
         with:
-          tool: just,cargo-nextest,cargo-hack,cargo-deny,cargo-llvm-cov
+          tool: just,cargo-nextest,cargo-hack,cargo-deny
       - uses: tombi-toml/setup-tombi@v1.12.1
       - uses: DavidAnson/markdownlint-cli2-action@3ce8f712b5d8f31acd8e201be6d97e3d2bb23eb7 # v25.1.0
         with:
@@ -38,11 +38,6 @@ jobs:
             #**/CHANGELOG.md
             #**/target/**
       - run: just ci
-      - run: just coverage
-      - uses: actions/upload-artifact@v6
-        with:
-          name: coverage
-          path: target/lcov.info
       - name: Exercise private crate scaffolding
         run: bash .github/scripts/scaffolding-smoke.sh
       - name: Exercise on-demand Cargo tool setup

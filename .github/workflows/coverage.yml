@@ -1,0 +1,92 @@
+name: Coverage
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  coverage:
+    runs-on: ubuntu-latest
+    outputs:
+      crates: ${{ steps.split.outputs.crates }}
+      artifact-id: ${{ steps.reports.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools-preview
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just,cargo-llvm-cov
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - run: uv run --script .github/scripts/lint-python.py
+      - run: uv run --script .github/scripts/test-split-coverage.py
+      - run: bash .github/scripts/test-publish-coverage-badges.sh
+      - run: just coverage
+      - id: split
+        run: uv run --script .github/scripts/split-coverage.py target/lcov.info target/coverage-by-crate
+      - uses: actions/upload-artifact@v6
+        id: reports
+        with:
+          name: coverage-${{ github.run_attempt }}
+          path: target/coverage-by-crate/
+          if-no-files-found: error
+
+  publish:
+    needs: coverage
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        crate: ${{ fromJSON(needs.coverage.outputs.crates) }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v8
+        id: download
+        with:
+          artifact-ids: ${{ needs.coverage.outputs.artifact-id }}
+          path: coverage
+      - name: Explain how to regenerate missing reports
+        if: failure() && steps.download.outcome == 'failure'
+        run: echo '::notice::If the coverage artifact is missing, re-run all jobs to regenerate it.'
+      - name: Publish coverage to Coveralls
+        uses: coverallsapp/github-action@v2
+        with:
+          file: coverage/${{ matrix.crate }}.lcov
+          format: lcov
+          flag-name: ${{ matrix.crate }}
+          parallel: true
+
+  finalize:
+    needs: publish
+    runs-on: ubuntu-latest
+    steps:
+      - name: Finalize Coveralls build
+        uses: coverallsapp/github-action@v2
+        with:
+          parallel-finished: true
+
+  badges:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [coverage, finalize]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v8
+        id: download
+        with:
+          artifact-ids: ${{ needs.coverage.outputs.artifact-id }}
+          path: ${{ runner.temp }}/coverage
+      - name: Explain how to regenerate missing reports
+        if: failure() && steps.download.outcome == 'failure'
+        run: echo '::notice::If the coverage artifact is missing, re-run all jobs to regenerate it.'
+      - name: Publish crate badge data
+        run: bash .github/scripts/publish-coverage-badges.sh "$RUNNER_TEMP/coverage"

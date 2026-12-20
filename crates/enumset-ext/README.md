@@ -1,5 +1,7 @@
 # enumset-ext
 
+[![Coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmisty-forge%2Frusty-crates%2Fcoverage-badges%2Fenumset-ext.json)](https://coveralls.io/github/misty-forge/rusty-crates)
+
 Additional set operations and conversions for
 [enumset](https://crates.io/crates/enumset).
 
