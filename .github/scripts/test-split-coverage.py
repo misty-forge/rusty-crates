@@ -59,7 +59,7 @@ class SplitCoverageTest(unittest.TestCase):
             for name, percentage in {"parent": "50.00%", "nested": "50.00%", "empty": "No data"}.items():
                 self.assertEqual(
                     json.loads((output / f"{name}.json").read_text(encoding="utf-8")),
-                    {"schemaVersion": 1, "label": "line coverage", "message": percentage},
+                    {"schemaVersion": 1, "label": "coverage", "message": percentage},
                 )
 
 
