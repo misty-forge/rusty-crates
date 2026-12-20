@@ -8,5 +8,4 @@ pub(crate) mod lint;
 pub(crate) mod new;
 pub(crate) mod publish;
 pub(crate) mod semver;
-pub(crate) mod setup;
 pub(crate) mod test;

@@ -1,8 +1,9 @@
-use std::{error::Error, process::Command};
+use std::process::Command;
 
-use crate::process;
-
-pub(crate) fn run(options: &[&str]) -> Result<(), Box<dyn Error>> {
-    process::run(Command::new("cargo").args(["fmt", "--all"]).args(options))?;
-    process::run(Command::new("tombi").arg("format").args(options))
+pub(crate) fn new(options: &[&str]) -> [Command; 2] {
+    let mut rust = Command::new("cargo");
+    rust.args(["fmt", "--all"]).args(options);
+    let mut toml = Command::new("tombi");
+    toml.arg("format").args(options);
+    [rust, toml]
 }

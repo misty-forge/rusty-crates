@@ -1,10 +1,10 @@
-use std::error::Error;
+use std::process::Command;
 
-use crate::cargo::tools::{CargoTool, ensure_llvm_tools};
+use crate::cargo::tools::CargoTool;
 
-pub(crate) fn run() -> Result<(), Box<dyn Error>> {
-    ensure_llvm_tools()?;
-    CargoTool::LLVM_COV.run(&[
+pub(crate) fn new() -> Command {
+    let mut command = CargoTool::LLVM_COV.command();
+    command.args([
         "--workspace",
         "--locked",
         "--exclude-from-report",
@@ -12,5 +12,6 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
         "--lcov",
         "--output-path",
         "target/lcov.info",
-    ])
+    ]);
+    command
 }

@@ -1,9 +1,8 @@
-use std::{error::Error, process::Command};
+use std::process::Command;
 
-use crate::process;
-
-pub(crate) fn run() -> Result<(), Box<dyn Error>> {
-    process::run(Command::new("cargo").args([
+pub(crate) fn new() -> [Command; 2] {
+    let mut rust = Command::new("cargo");
+    rust.args([
         "clippy",
         "--locked",
         "--workspace",
@@ -11,6 +10,8 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
         "--",
         "-D",
         "warnings",
-    ]))?;
-    process::run(Command::new("tombi").args(["lint", "--error-on-warnings"]))
+    ]);
+    let mut toml = Command::new("tombi");
+    toml.args(["lint", "--error-on-warnings"]);
+    [rust, toml]
 }

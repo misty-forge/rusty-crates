@@ -1,16 +1,30 @@
 use std::{error::Error, ffi::OsStr, process::Command};
 
-pub(crate) fn run(command: &mut Command) -> Result<(), Box<dyn Error>> {
-    eprintln!("{}", command_line(command));
-    run_quietly(command)
+pub(crate) trait CommandExt {
+    fn run(&mut self) -> Result<(), Box<dyn Error>>;
+    fn run_quietly(&mut self) -> Result<(), Box<dyn Error>>;
 }
 
-pub(crate) fn run_quietly(command: &mut Command) -> Result<(), Box<dyn Error>> {
-    let status = command
-        .status()
-        .map_err(|error| format!("could not run {command:?}: {error}"))?;
-    if !status.success() {
-        return Err(format!("{command:?} failed with {status}").into());
+impl CommandExt for Command {
+    fn run(&mut self) -> Result<(), Box<dyn Error>> {
+        eprintln!("{}", command_line(self));
+        self.run_quietly()
+    }
+
+    fn run_quietly(&mut self) -> Result<(), Box<dyn Error>> {
+        let status = self
+            .status()
+            .map_err(|error| format!("could not run {self:?}: {error}"))?;
+        if !status.success() {
+            return Err(format!("{self:?} failed with {status}").into());
+        }
+        Ok(())
+    }
+}
+
+pub(crate) fn run_all(commands: impl IntoIterator<Item = Command>) -> Result<(), Box<dyn Error>> {
+    for mut command in commands {
+        command.run()?;
     }
     Ok(())
 }

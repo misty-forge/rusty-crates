@@ -1,7 +1,9 @@
-use std::error::Error;
+use std::process::Command;
 
 use crate::cargo::tools::CargoTool;
 
-pub(crate) fn run(package: &str) -> Result<(), Box<dyn Error>> {
-    CargoTool::SEMVER_CHECKS.run(&["-p", package])
+pub(crate) fn new(package: &str) -> Command {
+    let mut command = CargoTool::SEMVER_CHECKS.command();
+    command.args(["-p", package]);
+    command
 }

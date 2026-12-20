@@ -60,6 +60,7 @@ case "$1" in
                 test -e "$TOOL_STATE/llvm-tools.installed" || exit 94
             fi
             printf '%s\n' "$*" >> "$TOOL_STATE/calls"
+            [ "${FAIL_TOOL_RUN:-}" != "$1" ] || exit 45
         fi
         ;;
     test)
@@ -79,6 +80,7 @@ case "$*" in
         ;;
     'component add llvm-tools-preview')
         printf '%s\n' "$*" >> "$TOOL_STATE/calls"
+        [ "${FAIL_LLVM_TOOLS:-}" != 1 ] || exit 46
         touch "$TOOL_STATE/llvm-tools.installed"
         ;;
     *) exit 93 ;;
@@ -214,3 +216,20 @@ mkdir "$TOOL_STATE"
 touch "$TOOL_STATE/deny.installed"
 FAIL_INSTALL=cargo-binstall just audit
 test "$(cat "$TOOL_STATE/calls")" = 'deny check'
+
+export TOOL_STATE="$fixture/nextest-failure-state"
+mkdir "$TOOL_STATE"
+touch "$TOOL_STATE/nextest.installed"
+if FAIL_TOOL_RUN=nextest just test clap-settings-derive; then
+    echo 'Expected failed Nextest to stop the test recipe'
+    exit 1
+fi
+test "$(cat "$TOOL_STATE/calls")" = 'nextest run --no-tests warn --locked -p clap-settings-derive'
+
+export TOOL_STATE="$fixture/llvm-tools-failure-state"
+mkdir "$TOOL_STATE"
+if FAIL_LLVM_TOOLS=1 just coverage; then
+    echo 'Expected failed LLVM component installation to stop coverage'
+    exit 1
+fi
+test "$(cat "$TOOL_STATE/calls")" = 'component add llvm-tools-preview'

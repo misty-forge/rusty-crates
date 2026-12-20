@@ -1,19 +1,18 @@
-use std::{error::Error, process::Command};
+use std::process::Command;
 
-use crate::{cargo::tools::CargoTool, process};
+use crate::cargo::tools::CargoTool;
 
-pub(crate) fn run(package: &str) -> Result<(), Box<dyn Error>> {
+pub(crate) fn new(package: &str) -> [Command; 2] {
     let selection = if package.is_empty() {
         &["--workspace"][..]
     } else {
         &["-p", package][..]
     };
-    let mut nextest_args = vec!["run", "--no-tests", "warn", "--locked"];
-    nextest_args.extend_from_slice(selection);
-    CargoTool::NEXTEST.run(&nextest_args)?;
-    process::run(
-        Command::new("cargo")
-            .args(["test", "--locked", "--doc"])
-            .args(selection),
-    )
+    let mut nextest = CargoTool::NEXTEST.command();
+    nextest
+        .args(["run", "--no-tests", "warn", "--locked"])
+        .args(selection);
+    let mut doctests = Command::new("cargo");
+    doctests.args(["test", "--locked", "--doc"]).args(selection);
+    [nextest, doctests]
 }

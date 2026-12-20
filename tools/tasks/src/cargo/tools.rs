@@ -3,7 +3,7 @@ use std::{
     process::{Command, Stdio},
 };
 
-use crate::process::run;
+use crate::command::CommandExt;
 
 #[derive(Clone, Copy)]
 pub(crate) struct CargoTool(&'static str);
@@ -29,34 +29,34 @@ impl CargoTool {
         Ok(())
     }
 
-    pub(crate) fn run(self, args: &[&str]) -> Result<(), Box<dyn Error>> {
-        self.ensure_installed()?;
-        run(self.command().args(args))
-    }
-
-    fn command(self) -> Command {
+    pub(crate) fn command(self) -> Command {
         let mut command = Command::new("cargo");
         command.arg(self.0);
         command
     }
 
-    fn ensure_installed(self) -> Result<(), Box<dyn Error>> {
+    pub(crate) fn ensure_installed(self) -> Result<(), Box<dyn Error>> {
         if self.available()? {
             return Ok(());
         }
         let package = format!("cargo-{}", self.0);
         if !Self::BINSTALL.available()? {
-            run(Command::new("cargo").args(["install", "--locked", "cargo-binstall"]))?;
+            Command::new("cargo")
+                .args(["install", "--locked", "cargo-binstall"])
+                .run()?;
             Self::BINSTALL.verify_installed("cargo-binstall")?;
         }
         // Binstall can skip a package recorded in Cargo's metadata even when its binary is missing.
-        run(Self::BINSTALL.command().args([
-            "--no-confirm",
-            "--force",
-            "--disable-strategies",
-            "compile",
-            &package,
-        ]))?;
+        Self::BINSTALL
+            .command()
+            .args([
+                "--no-confirm",
+                "--force",
+                "--disable-strategies",
+                "compile",
+                &package,
+            ])
+            .run()?;
         self.verify_installed(&package)
     }
 
@@ -106,7 +106,9 @@ pub(crate) fn ensure_llvm_tools() -> Result<(), Box<dyn Error>> {
         .lines()
         .any(|component| component.starts_with("llvm-tools-"))
     {
-        run(Command::new("rustup").args(["component", "add", "llvm-tools-preview"]))?;
+        Command::new("rustup")
+            .args(["component", "add", "llvm-tools-preview"])
+            .run()?;
     }
     Ok(())
 }

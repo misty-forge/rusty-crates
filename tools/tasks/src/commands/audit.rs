@@ -1,7 +1,9 @@
-use std::error::Error;
+use std::process::Command;
 
 use crate::cargo::tools::CargoTool;
 
-pub(crate) fn run() -> Result<(), Box<dyn Error>> {
-    CargoTool::DENY.run(&["check"])
+pub(crate) fn new() -> Command {
+    let mut command = CargoTool::DENY.command();
+    command.args(["check"]);
+    command
 }

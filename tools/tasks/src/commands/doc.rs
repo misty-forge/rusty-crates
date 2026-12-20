@@ -1,11 +1,9 @@
-use std::{error::Error, process::Command};
+use std::process::Command;
 
-use crate::process;
-
-pub(crate) fn run() -> Result<(), Box<dyn Error>> {
-    process::run(
-        Command::new("cargo")
-            .args(["doc", "--locked", "--workspace", "--no-deps"])
-            .env("RUSTDOCFLAGS", "-D warnings"),
-    )
+pub(crate) fn new() -> Command {
+    let mut command = Command::new("cargo");
+    command
+        .args(["doc", "--locked", "--workspace", "--no-deps"])
+        .env("RUSTDOCFLAGS", "-D warnings");
+    command
 }
