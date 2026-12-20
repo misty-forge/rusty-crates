@@ -7,15 +7,21 @@ license = "MIT"
 publish = false
 
 [lints.clippy]
+allow_attributes_without_reason = "warn"
+checked_conversions = "warn"
 dbg_macro = "warn"
 implicit_clone = "warn"
+lossy_float_literal = "warn"
 manual_let_else = "warn"
 needless_pass_by_value = "warn"
+redundant_clone = "warn"
 should_panic_without_expect = "warn"
 todo = "warn"
 unchecked_time_subtraction = "warn"
+undocumented_unsafe_blocks = "warn"
 unimplemented = "warn"
 unwrap_used = "warn"
+wildcard_dependencies = "warn"
 
 [lints.rust]
 missing_docs = "warn"
