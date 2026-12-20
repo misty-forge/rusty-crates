@@ -179,7 +179,7 @@ just setup
 
 assert_installed_once
 grep -Fx 'hack check --locked --workspace --each-feature' "$TOOL_STATE/calls"
-grep -Fx 'llvm-cov --workspace --locked --lcov --output-path target/lcov.info' "$TOOL_STATE/calls"
+grep -Fx 'llvm-cov --workspace --locked --exclude-from-report workspace-tasks --lcov --output-path target/lcov.info' "$TOOL_STATE/calls"
 grep -Fx 'semver-checks -p clap-settings-derive' "$TOOL_STATE/calls"
 grep -Fx 'nextest run --no-tests warn --locked -p clap-settings-derive' "$TOOL_STATE/calls"
 grep -Fx 'test --locked --doc -p clap-settings-derive' "$TOOL_STATE/calls"

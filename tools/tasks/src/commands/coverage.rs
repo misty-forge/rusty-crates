@@ -7,6 +7,8 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
     CargoTool::LLVM_COV.run(&[
         "--workspace",
         "--locked",
+        "--exclude-from-report",
+        "workspace-tasks",
         "--lcov",
         "--output-path",
         "target/lcov.info",
