@@ -1,0 +1,14 @@
+[package]
+name = "svgkit"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+description = "SVG composer and parser for Rust"
+readme = "README.md"
+repository.workspace = true
+license.workspace = true
+keywords = ["svg", "vector-graphics"]
+categories = ["multimedia::images", "parsing", "rendering::data-formats"]
+
+[lints]
+workspace = true
