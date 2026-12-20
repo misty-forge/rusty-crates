@@ -1,6 +1,6 @@
 [package]
 name = "enumset-ext"
-version = "0.2.1"
+version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 description = "Set operations and string conversions for enumset with optional clap and Serde support"
