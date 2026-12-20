@@ -94,9 +94,12 @@ fn doc_text(attr: &Attribute) -> Option<String> {
     let text = literal.value();
     let mut lines = text.lines().map(str::trim);
     let first_line = lines.next().unwrap_or_default();
-    // A leading blank line or a bare margin star distinguishes block comments
-    // from a paragraph followed by a starred list.
-    let has_margin = (first_line.is_empty() || lines.clone().any(|line| line == "*"))
+    // Strip conventional margins only when the compiler identifies the literal
+    // as a source block comment. Preserve stars when source text is unavailable.
+    let has_margin = literal
+        .span()
+        .source_text()
+        .is_some_and(|source| source.starts_with("/**"))
         && lines
             .clone()
             .all(|line| line.is_empty() || line == "*" || line.starts_with("* "));

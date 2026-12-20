@@ -30,10 +30,30 @@ struct Cli {
     #[doc = "Show <g>details</>.\n    \n* First option\n* Second option"]
     #[arg(long)]
     details: bool,
+
+    #[doc = "\n* Show <g>output</>.\n* Show input."]
+    #[arg(long)]
+    io: bool,
+
+    /**
+     * Show <g>status</>.
+     */
+    #[arg(long)]
+    status: bool,
 }
 
 #[test]
 fn renders_styled_short_and_long_help() {
+    let command = Cli::command();
+    let verbose = command
+        .get_arguments()
+        .find(|arg| arg.get_id() == "verbose")
+        .expect("verbose argument");
+    assert_eq!(
+        verbose.get_help().map(ToString::to_string).as_deref(),
+        Some("Enable verbose output")
+    );
+
     let short = Cli::command().render_help().ansi().to_string();
     assert!(short.contains(cstr!("Enable <g>verbose</> output")));
     assert!(!short.contains("debugging"));
@@ -45,6 +65,10 @@ fn renders_styled_short_and_long_help() {
     assert!(!long.contains("* Useful"));
     assert!(long.contains("* First option"));
     assert!(long.contains("* Second option"));
+    assert!(long.contains(cstr!("* Show <g>output</>.")));
+    assert!(long.contains("* Show input."));
+    assert!(long.contains(cstr!("Show <g>status</>.")));
+    assert!(!long.contains(cstr!("* Show <g>status</>.")));
 }
 
 #[test]
