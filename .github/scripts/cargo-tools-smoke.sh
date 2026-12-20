@@ -29,11 +29,27 @@ case "$1" in
         exit 42
         ;;
     install)
-        [ "$#" = 2 ] || exit 90
+        [ "$*" = 'install --locked cargo-binstall' ] || exit 90
         printf '%s\n' "$*" >> "$TOOL_STATE/calls"
-        [ "${FAIL_INSTALL:-}" != "$2" ] || exit 41
-        [ "${HIDE_INSTALL:-}" != "$2" ] || exit 0
-        touch "$TOOL_STATE/${2#cargo-}.installed"
+        [ "${FAIL_INSTALL:-}" != cargo-binstall ] || exit 41
+        [ "${HIDE_INSTALL:-}" != cargo-binstall ] || exit 0
+        touch "$TOOL_STATE/binstall.installed"
+        ;;
+    binstall)
+        test -e "$TOOL_STATE/binstall.installed" || exit 91
+        if [ "$*" = 'binstall -V' ]; then
+            exit 0
+        fi
+        [ "$#" = 6 ] || exit 90
+        [ "$2 $4 $5" = '--no-confirm --disable-strategies compile' ] || exit 90
+        printf '%s\n' "$*" >> "$TOOL_STATE/calls"
+        [ "${FAIL_INSTALL:-}" != "$6" ] || exit 41
+        [ "${HIDE_INSTALL:-}" != "$6" ] || exit 0
+        tool=${6#cargo-}
+        if [ -e "$TOOL_STATE/$tool.tracked" ] && [ "$3" != --force ]; then
+            exit 0
+        fi
+        touch "$TOOL_STATE/$tool.tracked" "$TOOL_STATE/$tool.installed"
         ;;
     deny|hack|llvm-cov|nextest|semver-checks)
         if [ "$2" = --version ]; then
@@ -100,8 +116,9 @@ test ! -s "$fixture/list.out"
 grep -F 'stub metadata error' "$fixture/list.err"
 
 assert_installed_once() {
+    test "$(grep -Fxc 'install --locked cargo-binstall' "$TOOL_STATE/calls")" = 1
     for package in cargo-deny cargo-hack cargo-llvm-cov cargo-semver-checks cargo-nextest; do
-        test "$(grep -Fxc "install $package" "$TOOL_STATE/calls")" = 1
+        test "$(grep -Fxc "binstall --no-confirm --force --disable-strategies compile $package" "$TOOL_STATE/calls")" = 1
     done
     test "$(grep -Fxc 'component add llvm-tools-preview' "$TOOL_STATE/calls")" = 1
 }
@@ -115,6 +132,14 @@ fi
 test "$(cat "$TOOL_STATE/calls")" = 'fmt --all --check'
 : > "$TOOL_STATE/calls"
 
+if FAIL_INSTALL=cargo-binstall just audit; then
+    echo 'Expected a failed Binstall bootstrap to stop the audit'
+    exit 1
+fi
+test "$(cat "$TOOL_STATE/calls")" = 'install --locked cargo-binstall'
+: > "$TOOL_STATE/calls"
+
+touch "$TOOL_STATE/binstall.installed"
 if FAIL_INSTALL=cargo-deny just audit; then
     echo 'Expected a failed installation to stop the audit'
     exit 1
@@ -123,6 +148,8 @@ if grep -Fxq 'deny check' "$TOOL_STATE/calls"; then
     echo 'Unexpected audit after a failed installation'
     exit 1
 fi
+test "$(cat "$TOOL_STATE/calls")" = 'binstall --no-confirm --force --disable-strategies compile cargo-deny'
+rm "$TOOL_STATE/binstall.installed"
 : > "$TOOL_STATE/calls"
 
 just audit > "$fixture/audit.log" 2>&1
@@ -149,7 +176,7 @@ assert_installed_once
 
 export TOOL_STATE="$fixture/unavailable-state"
 mkdir "$TOOL_STATE"
-for entry in 'audit cargo-deny' 'setup cargo-nextest'; do
+for entry in 'audit cargo-binstall' 'audit cargo-deny' 'setup cargo-nextest'; do
     read -r recipe tool <<< "$entry"
     if HIDE_INSTALL="$tool" just "$recipe" > "$fixture/unavailable.log" 2>&1; then
         echo "Expected $recipe to fail when $tool cannot run after installation"
@@ -158,3 +185,16 @@ for entry in 'audit cargo-deny' 'setup cargo-nextest'; do
     grep -F "installed $tool" "$fixture/unavailable.log"
     grep -F 'bin directory is on PATH' "$fixture/unavailable.log"
 done
+
+export TOOL_STATE="$fixture/repair-state"
+mkdir "$TOOL_STATE"
+touch "$TOOL_STATE/deny.tracked"
+just audit
+grep -Fx 'binstall --no-confirm --force --disable-strategies compile cargo-deny' "$TOOL_STATE/calls"
+grep -Fx 'deny check' "$TOOL_STATE/calls"
+
+export TOOL_STATE="$fixture/already-installed-state"
+mkdir "$TOOL_STATE"
+touch "$TOOL_STATE/deny.installed"
+FAIL_INSTALL=cargo-binstall just audit
+test "$(cat "$TOOL_STATE/calls")" = 'deny check'

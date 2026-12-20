@@ -2,7 +2,7 @@
 
 Use rustup, [just](https://just.systems/) 1.52 or newer, and [Tombi](https://tombi-toml.github.io/tombi/).
 The recipes run through stable Rust on Linux, macOS, and Windows without Bash or a POSIX shell.
-Run `just` to list recipes. Each recipe installs its missing Cargo tools on first use. This includes Nextest for `just test` and the LLVM tools component for `just coverage`. Run `just setup` to install all of these tools ahead of time.
+Run `just` to list recipes. Recipes install missing Cargo tools from prebuilt binaries with `cargo binstall` on first use. If a binary is unavailable for your platform, install that tool from source before rerunning the recipe. The first recipe that needs Binstall bootstraps it with `cargo install --locked cargo-binstall` if needed. The coverage recipe also installs the LLVM tools component through rustup. Run `just setup` to install all of these tools ahead of time.
 Use `just list` to list publishable workspace packages and `just semver my-crate`
 to check a published package against its previous release.
 The virtual workspace tracks stable Rust and supports Rust 1.85 or newer.

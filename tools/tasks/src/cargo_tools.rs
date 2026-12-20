@@ -9,6 +9,7 @@ use super::run;
 pub(super) struct CargoTool(&'static str);
 
 impl CargoTool {
+    const BINSTALL: Self = Self("binstall");
     pub(super) const NEXTEST: Self = Self("nextest");
     pub(super) const HACK: Self = Self("hack");
     pub(super) const LLVM_COV: Self = Self("llvm-cov");
@@ -44,11 +45,27 @@ impl CargoTool {
             return Ok(());
         }
         let package = format!("cargo-{}", self.0);
-        run(Command::new("cargo").args(["install", &package]))?;
+        if !Self::BINSTALL.available()? {
+            run(Command::new("cargo").args(["install", "--locked", "cargo-binstall"]))?;
+            Self::BINSTALL.verify_installed("cargo-binstall")?;
+        }
+        // Binstall can skip a package recorded in Cargo's metadata even when its binary is missing.
+        run(Self::BINSTALL.command().args([
+            "--no-confirm",
+            "--force",
+            "--disable-strategies",
+            "compile",
+            &package,
+        ]))?;
+        self.verify_installed(&package)
+    }
+
+    fn verify_installed(self, package: &str) -> Result<(), Box<dyn Error>> {
         if !self.available()? {
             return Err(format!(
-                "installed {package}, but cargo {} --version still fails. Check that the Cargo install root's bin directory is on PATH and the tool can run.",
-                self.0
+                "installed {package}, but cargo {} {} still fails. Check that the Cargo install root's bin directory is on PATH and the tool can run.",
+                self.0,
+                self.version_flag()
             )
             .into());
         }
@@ -58,11 +75,19 @@ impl CargoTool {
     fn available(self) -> std::io::Result<bool> {
         Ok(self
             .command()
-            .arg("--version")
+            .arg(self.version_flag())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status()?
             .success())
+    }
+
+    fn version_flag(self) -> &'static str {
+        match self.0 {
+            // Binstall uses --version to select the package version to install.
+            "binstall" => "-V",
+            _ => "--version",
+        }
     }
 }
 
