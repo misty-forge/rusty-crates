@@ -15,3 +15,7 @@ The workspace uses the [MIT license](LICENSE).
   &#8203;Style clap argument help with color-print markup in doc comments
 - [`clap-settings-derive`](crates/clap-settings-derive) · [docs](https://docs.rs/clap-settings-derive) · [crates.io](https://crates.io/crates/clap-settings-derive)\
   &#8203;Derive clap argument defaults and settings updates from a configuration struct
+- [`enumset-ext`](crates/enumset-ext) · [docs](https://docs.rs/enumset-ext) · [crates.io](https://crates.io/crates/enumset-ext)\
+  &#8203;Set operations and string conversions for enumset with optional clap and Serde support
+- [`enumset-serde`](crates/enumset-serde) · [docs](https://docs.rs/enumset-serde) · [crates.io](https://crates.io/crates/enumset-serde)\
+  &#8203;Deserialize enumset values from sequences and comma-separated strings

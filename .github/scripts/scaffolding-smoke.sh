@@ -5,8 +5,9 @@ set -euo pipefail
 repository=$(git rev-parse --show-toplevel)
 fixture=$(mktemp -d)
 trap 'rm -rf "$fixture"' EXIT
-git archive HEAD Cargo.toml Cargo.lock justfile README.md LICENSE tools | tar -x -C "$fixture"
-sed -i.bak 's/^members =.*/members = ["tools\/catalog"]/' "$fixture/Cargo.toml"
+git archive HEAD Cargo.lock justfile README.md LICENSE tools .github/fixtures/scaffolding/workspace.toml |
+    tar -x -C "$fixture"
+mv "$fixture/.github/fixtures/scaffolding/workspace.toml" "$fixture/Cargo.toml"
 cd "$fixture"
 listing=$(just)
 printf '%s\n' "$listing" | grep -E '^    new package[[:space:]]+#'

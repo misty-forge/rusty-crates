@@ -5,12 +5,10 @@ New-Item -ItemType Directory -Path $root | Out-Null
 try {
     $archive = Join-Path $root 'scaffolding.zip'
     $fixture = Join-Path $root 'scaffolding'
-    git archive --format=zip --output="$archive" HEAD Cargo.toml Cargo.lock justfile LICENSE tools
+    git archive --format=zip --output="$archive" HEAD Cargo.lock justfile LICENSE tools .github/fixtures/scaffolding/workspace.toml
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     Expand-Archive -LiteralPath $archive -DestinationPath $fixture
-    $manifest = Join-Path $fixture 'Cargo.toml'
-    (Get-Content -Raw $manifest) -replace '(?m)^members = .*', 'members = ["tools/catalog"]' |
-        Set-Content $manifest
+    Move-Item -LiteralPath (Join-Path $fixture '.github/fixtures/scaffolding/workspace.toml') -Destination (Join-Path $fixture 'Cargo.toml')
     Push-Location $fixture
     try {
         just new smoke-test-crate
