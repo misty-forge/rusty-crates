@@ -7,7 +7,7 @@ Deserialize logfmt records into Rust types with Serde.
 
 ```rust
 use serde::Deserialize;
-use serde_logfmt::logfmt::from_str;
+use serde_logfmt::logfmt;
 
 #[derive(Deserialize)]
 struct Record {
@@ -15,15 +15,10 @@ struct Record {
     count: u32,
 }
 
-let record: Record = from_str("level=info count=3").unwrap();
+let record: Record = logfmt::from_str("level=info count=3").unwrap();
 assert_eq!(record.level, "info");
 assert_eq!(record.count, 3);
 ```
-
-## Attribution
-
-Ported from [pamburus/hl](https://github.com/pamburus/hl/tree/a7f762aaf71fe3ac0ff3c57a37b53b77ad289c21/crates/serde-logfmt).
-The included MIT license retains the upstream copyright notice.
 
 [package-img]: https://img.shields.io/crates/v/serde-logfmt.svg
 [package-url]: https://crates.io/crates/serde-logfmt

@@ -232,3 +232,25 @@ fn test_raw_value_deserialize() {
     assert!(result.is_err());
     let _ = result.unwrap_err().to_string();
 }
+
+#[test]
+fn test_owned_raw_value_preserves_source_text() {
+    let text = r#""a\tb""#;
+    let raw: Box<RawValue> = crate::logfmt::from_str(text).unwrap();
+    assert_eq!(raw.get(), text);
+    assert_eq!(raw.to_string(), text);
+    assert_eq!(format!("{raw:?}"), format!("RawValue({text})"));
+
+    let cloned: Box<str> = raw.clone().into();
+    assert_eq!(&*cloned, text);
+    assert_eq!(raw.get(), text);
+    assert_eq!(Box::<RawValue>::default().get(), "null");
+}
+
+#[test]
+fn test_owned_raw_value_rejects_unterminated_quote() {
+    assert_eq!(
+        RawValue::from_string("\"open".into()).unwrap_err(),
+        Error::Eof
+    );
+}

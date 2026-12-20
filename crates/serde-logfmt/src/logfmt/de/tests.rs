@@ -311,3 +311,36 @@ fn test_null_fields_advance_to_the_next_key() {
         Ok(None)
     );
 }
+
+#[rstest]
+#[case(b"42 rest", "trailing characters")]
+#[case(b"word", "expected integer")]
+fn test_from_slice_errors(#[case] input: &[u8], #[case] expected: &str) {
+    let error = from_slice::<u8>(input).unwrap_err();
+    assert_eq!(error.to_string(), expected);
+}
+
+#[test]
+fn test_from_slice_invalid_utf8() {
+    let error = from_slice::<String>(b"x\xff").unwrap_err();
+    let Error::InvalidUtf8(utf8_error) = error else {
+        panic!("expected an invalid UTF-8 error, got {error:?}");
+    };
+    assert_eq!(utf8_error.valid_up_to(), 1);
+    assert_eq!(utf8_error.error_len(), Some(1));
+    assert_eq!(error.to_string(), format!("invalid utf-8: {utf8_error}"));
+}
+
+#[rstest]
+#[case(b"\"open", "unexpected end of input")]
+#[case(b"\"\\q\"", "invalid escape sequence")]
+#[case(b"\"\\u123", "unexpected end of input")]
+#[case(b"\"\\uD800\"", "unexpected end of hex escape")]
+#[case(b"\"\\u00Q0\"", "invalid escape sequence")]
+#[case(b"\"a\x01b\"", "unexpected control character")]
+fn test_malformed_quoted_values(#[case] input: &[u8], #[case] expected: &str) {
+    assert_eq!(
+        from_slice::<String>(input).unwrap_err().to_string(),
+        expected
+    );
+}
