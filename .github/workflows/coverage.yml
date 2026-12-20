@@ -1,0 +1,32 @@
+name: Coverage
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  coverage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools-preview
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just,cargo-llvm-cov
+      - run: just coverage
+      - uses: actions/upload-artifact@v6
+        with:
+          name: coverage-${{ github.run_attempt }}
+          path: target/lcov.info
+          if-no-files-found: error
+      - name: Publish coverage to Coveralls
+        uses: coverallsapp/github-action@v2
+        with:
+          file: target/lcov.info
+          format: lcov

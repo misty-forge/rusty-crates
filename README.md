@@ -3,6 +3,8 @@
 
 # Rusty Crates
 
+[![Coverage status](https://coveralls.io/repos/github/misty-forge/rusty-crates/badge.svg?branch=main)](https://coveralls.io/github/misty-forge/rusty-crates?branch=main)
+
 A collection of independently versioned Rust libraries by [Misty Forge](https://github.com/misty-forge).
 
 See the [contributor guide](CONTRIBUTING.md) to add a crate, run checks or prepare a release.
