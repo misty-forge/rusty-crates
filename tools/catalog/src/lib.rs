@@ -15,11 +15,9 @@ pub fn catalog(packages: &[Value]) -> String {
             let description = p["description"].as_str().unwrap_or_default()
                 .replace("\r\n", " ")
                 .replace(['\r', '\n'], " ");
-            let badge_name = name.replace('-', "--").replace('_', "__");
             let description = description.trim();
-            let mut row = format!(
-                "| [![{name}](https://img.shields.io/badge/{badge_name}-blue)](crates/{name})"
-            );
+            let link_text = name.replace('_', "\\_");
+            let mut row = format!("| [{link_text}](crates/{name})");
             if !description.is_empty() {
                 row.push_str("<br>");
                 let mut escaped = false;
@@ -32,9 +30,9 @@ pub fn catalog(packages: &[Value]) -> String {
                 }
             }
             row.push_str(&format!(
-                " | [![Coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmisty-forge%2Frusty-crates%2Fcoverage-badges%2F{name}.json)](https://coveralls.io/github/misty-forge/rusty-crates) \
-                 [![crates.io](https://img.shields.io/crates/v/{name}.svg)](https://crates.io/crates/{name}) \
-                 [![docs.rs](https://img.shields.io/badge/docs.rs-documentation-5865a8)](https://docs.rs/{name}) |\n"
+                " | [![crates.io](https://img.shields.io/crates/v/{name}.svg)](https://crates.io/crates/{name}) \
+                 [![Coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmisty-forge%2Frusty-crates%2Fcoverage-badges%2F{name}.json)](https://coveralls.io/github/misty-forge/rusty-crates) \
+                 [![docs.rs](https://img.shields.io/badge/docs.rs-5865a8)](https://docs.rs/{name}) |\n"
             ));
             row
         })
@@ -63,11 +61,9 @@ mod tests {
     }
 
     #[test]
-    fn escapes_package_names_in_static_badge_text() {
-        let list = catalog(&[json!({"name":"some-crate_name", "publish":null})]);
-        assert!(list.contains(
-            "| [![some-crate_name](https://img.shields.io/badge/some--crate__name-blue)](crates/some-crate_name)"
-        ));
+    fn links_package_names_as_text() {
+        let list = catalog(&[json!({"name":"some-_crate_-name", "publish":null})]);
+        assert!(list.contains(r"| [some-\_crate\_-name](crates/some-_crate_-name) | "));
     }
 
     #[test]
@@ -92,14 +88,22 @@ mod tests {
         assert_eq!(
             rows[0],
             concat!(
-                "| [![a](https://img.shields.io/badge/a-blue)](crates/a)<br>One line with wraps | ",
-                "[![Coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmisty-forge%2Frusty-crates%2Fcoverage-badges%2Fa.json)](https://coveralls.io/github/misty-forge/rusty-crates) ",
+                "| [a](crates/a)<br>One line with wraps | ",
                 "[![crates.io](https://img.shields.io/crates/v/a.svg)](https://crates.io/crates/a) ",
-                "[![docs.rs](https://img.shields.io/badge/docs.rs-documentation-5865a8)](https://docs.rs/a) |"
+                "[![Coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmisty-forge%2Frusty-crates%2Fcoverage-badges%2Fa.json)](https://coveralls.io/github/misty-forge/rusty-crates) ",
+                "[![docs.rs](https://img.shields.io/badge/docs.rs-5865a8)](https://docs.rs/a) |"
             )
         );
         assert!(rows[1].contains(r"(crates/b)<br># Fast \| parsing \| and \\\| | "));
         assert!(rows[2].contains("(crates/c) | "));
-        assert!(rows[3].contains("(crates/z) | "));
+        assert_eq!(
+            rows[3],
+            concat!(
+                "| [z](crates/z) | ",
+                "[![crates.io](https://img.shields.io/crates/v/z.svg)](https://crates.io/crates/z) ",
+                "[![Coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmisty-forge%2Frusty-crates%2Fcoverage-badges%2Fz.json)](https://coveralls.io/github/misty-forge/rusty-crates) ",
+                "[![docs.rs](https://img.shields.io/badge/docs.rs-5865a8)](https://docs.rs/z) |"
+            )
+        );
     }
 }
