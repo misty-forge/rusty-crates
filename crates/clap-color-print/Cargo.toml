@@ -1,0 +1,23 @@
+[package]
+name = "clap-color-print"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+description = "Style clap argument help with color-print markup in doc comments"
+repository.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+proc-macro = true
+
+[dependencies]
+quote.workspace = true
+syn.workspace = true
+
+[dev-dependencies]
+clap = { workspace = true, features = ["derive"] }
+color-print.workspace = true
+
+[lints]
+workspace = true
