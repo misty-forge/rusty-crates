@@ -11,6 +11,9 @@ try {
     Move-Item -LiteralPath (Join-Path $fixture '.github/fixtures/scaffolding/workspace.toml') -Destination (Join-Path $fixture 'Cargo.toml')
     Push-Location $fixture
     try {
+        # Refresh the archived lockfile for the fixture's reduced workspace.
+        cargo check -p workspace-tasks
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         just new smoke-test-crate
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         just test smoke-test-crate

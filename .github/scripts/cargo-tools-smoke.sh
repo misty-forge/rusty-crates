@@ -26,7 +26,7 @@ case "$1" in
         ;;
     fmt)
         printf '%s\n' "$*" >> "$TOOL_STATE/calls"
-        exit 42
+        [ "${FAIL_FMT:-}" != 1 ] || exit 42
         ;;
     install)
         [ "$*" = 'install --locked cargo-binstall' ] || exit 90
@@ -60,6 +60,7 @@ case "$1" in
                 test -e "$TOOL_STATE/llvm-tools.installed" || exit 94
             fi
             printf '%s\n' "$*" >> "$TOOL_STATE/calls"
+            [ "${FAIL_TOOL_RUN:-}" != "$1" ] || exit 45
         fi
         ;;
     test)
@@ -79,13 +80,21 @@ case "$*" in
         ;;
     'component add llvm-tools-preview')
         printf '%s\n' "$*" >> "$TOOL_STATE/calls"
+        [ "${FAIL_LLVM_TOOLS:-}" != 1 ] || exit 46
         touch "$TOOL_STATE/llvm-tools.installed"
         ;;
     *) exit 93 ;;
 esac
 MOCK
 
-chmod +x "$fixture/bin/cargo" "$fixture/bin/rustup"
+cat > "$fixture/bin/tombi" <<'MOCK'
+#!/bin/sh
+[ "$1" = format ] || exit 95
+printf 'tombi %s\n' "$*" >> "$TOOL_STATE/calls"
+[ "${FAIL_TOMBI:-}" != 1 ] || exit 44
+MOCK
+
+chmod +x "$fixture/bin/cargo" "$fixture/bin/rustup" "$fixture/bin/tombi"
 export PATH="$fixture/bin:$PATH"
 
 just publish-check example-crate
@@ -125,11 +134,20 @@ assert_installed_once() {
 
 expected_check=$(printf '%s\n' fmt-check catalog-check lint test)
 test "$(just --dry-run check 2>&1)" = "$expected_check"
-if just check; then
+if FAIL_FMT=1 just check; then
     echo 'Expected failed formatting to stop check'
     exit 1
 fi
 test "$(cat "$TOOL_STATE/calls")" = 'fmt --all --check'
+: > "$TOOL_STATE/calls"
+
+just fmt
+if FAIL_TOMBI=1 just fmt-check; then
+    echo 'Expected failed TOML formatting check to fail the recipe'
+    exit 1
+fi
+printf '%s\n' 'fmt --all' 'tombi format' 'fmt --all --check' 'tombi format --check' > "$fixture/expected-fmt"
+diff -u "$fixture/expected-fmt" "$TOOL_STATE/calls"
 : > "$TOOL_STATE/calls"
 
 if FAIL_INSTALL=cargo-binstall just audit; then
@@ -163,7 +181,7 @@ just setup
 
 assert_installed_once
 grep -Fx 'hack check --locked --workspace --each-feature' "$TOOL_STATE/calls"
-grep -Fx 'llvm-cov --workspace --locked --lcov --output-path target/lcov.info' "$TOOL_STATE/calls"
+grep -Fx 'llvm-cov --workspace --locked --exclude-from-report workspace-tasks --lcov --output-path target/lcov.info' "$TOOL_STATE/calls"
 grep -Fx 'semver-checks -p clap-settings-derive' "$TOOL_STATE/calls"
 grep -Fx 'nextest run --no-tests warn --locked -p clap-settings-derive' "$TOOL_STATE/calls"
 grep -Fx 'test --locked --doc -p clap-settings-derive' "$TOOL_STATE/calls"
@@ -198,3 +216,20 @@ mkdir "$TOOL_STATE"
 touch "$TOOL_STATE/deny.installed"
 FAIL_INSTALL=cargo-binstall just audit
 test "$(cat "$TOOL_STATE/calls")" = 'deny check'
+
+export TOOL_STATE="$fixture/nextest-failure-state"
+mkdir "$TOOL_STATE"
+touch "$TOOL_STATE/nextest.installed"
+if FAIL_TOOL_RUN=nextest just test clap-settings-derive; then
+    echo 'Expected failed Nextest to stop the test recipe'
+    exit 1
+fi
+test "$(cat "$TOOL_STATE/calls")" = 'nextest run --no-tests warn --locked -p clap-settings-derive'
+
+export TOOL_STATE="$fixture/llvm-tools-failure-state"
+mkdir "$TOOL_STATE"
+if FAIL_LLVM_TOOLS=1 just coverage; then
+    echo 'Expected failed LLVM component installation to stop coverage'
+    exit 1
+fi
+test "$(cat "$TOOL_STATE/calls")" = 'component add llvm-tools-preview'

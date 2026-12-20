@@ -7,6 +7,7 @@ members = [
   "crates/enumset-serde",
   "crates/wildtext",
   "tools/catalog",
+  "tools/tasks",
 ]
 
 [workspace.package]

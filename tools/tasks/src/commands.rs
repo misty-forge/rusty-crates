@@ -1,0 +1,11 @@
+pub(crate) mod audit;
+pub(crate) mod catalog;
+pub(crate) mod coverage;
+pub(crate) mod doc;
+pub(crate) mod features;
+pub(crate) mod fmt;
+pub(crate) mod lint;
+pub(crate) mod new;
+pub(crate) mod publish;
+pub(crate) mod semver;
+pub(crate) mod test;
