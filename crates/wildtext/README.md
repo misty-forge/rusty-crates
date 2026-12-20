@@ -1,5 +1,8 @@
 # wildtext
 
+[![crates.io][package-img]][package-url]
+[![Coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmisty-forge%2Frusty-crates%2Fcoverage-badges%2Fwildtext.json)](https://coveralls.io/github/misty-forge/rusty-crates)
+
 Match UTF-8 strings with wildcard patterns. `*` matches zero or more
 characters and `?` matches one Unicode scalar value. A backslash escapes the
 next character. A trailing backslash is literal.
@@ -41,3 +44,6 @@ shared by all four libraries. Newer `globset` releases require Rust 1.88.
 ```sh
 cargo bench --locked -p wildtext --bench comparison
 ```
+
+[package-img]: https://img.shields.io/crates/v/wildtext.svg
+[package-url]: https://crates.io/crates/wildtext
