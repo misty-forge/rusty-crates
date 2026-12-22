@@ -1,59 +1,93 @@
 //! Compares matcher construction and matching on shared wildcard syntax.
 
-use std::{hint::black_box, time::Instant};
+mod common;
+
+use std::hint::black_box;
+
+use common::median_call_ns;
 
 use globset::Glob;
 use wildmatch::WildMatch;
 use wildtext::Pattern;
 
-type Inputs = [(&'static str, bool); 4];
+struct Scenario {
+    name: &'static str,
+    pattern: String,
+    inputs: Vec<(String, bool)>,
+}
 
-const SCENARIOS: [(&str, &str, Inputs); 3] = [
-    (
-        "Short ASCII",
-        "log-?.txt",
-        [
-            ("log-a.txt", true),
-            ("log-ab.txt", false),
-            ("log-7.txt", true),
-            ("log-c.csv", false),
-        ],
-    ),
-    (
-        "Multiple stars",
-        "*prod*worker*error*",
-        [
-            ("cluster-prod-02 service=worker level=error retry=3", true),
-            ("cluster-prod-02 service=worker level=info retry=3", false),
-            ("cluster-dev-01 service=worker level=error retry=3", false),
-            (
-                "cluster-prod-11 service=worker-pool level=error code=42",
-                true,
-            ),
-        ],
-    ),
-    (
-        "UTF-8 literals",
-        "*東京*警告*",
-        [
-            ("地域=東京 状態=警告 継続中", true),
-            ("地域=東京 状態=正常 継続中", false),
-            ("地域=大阪 状態=警告 継続中", false),
-            ("地域=東京 状態=重大警告", true),
-        ],
-    ),
-];
-
-fn median_ns(mut batch: impl FnMut(), operations_per_batch: u32) -> f64 {
-    batch();
-    let mut samples = [0.0; 9];
-    for sample in &mut samples {
-        let start = Instant::now();
-        batch();
-        *sample = start.elapsed().as_secs_f64() * 1e9 / f64::from(operations_per_batch);
+impl Scenario {
+    fn new(name: &'static str, pattern: impl Into<String>, inputs: [(String, bool); 4]) -> Self {
+        Self {
+            name,
+            pattern: pattern.into(),
+            inputs: inputs.into(),
+        }
     }
-    samples.sort_by(f64::total_cmp);
-    samples[samples.len() / 2]
+}
+
+fn scenarios() -> Vec<Scenario> {
+    vec![
+        Scenario::new(
+            "Short ASCII",
+            "log-?.txt",
+            [
+                ("log-a.txt".into(), true),
+                ("log-ab.txt".into(), false),
+                ("log-7.txt".into(), true),
+                ("log-c.csv".into(), false),
+            ],
+        ),
+        Scenario::new(
+            "Multiple stars",
+            "*prod*worker*error*",
+            [
+                (
+                    "cluster-prod-02 service=worker level=error retry=3".into(),
+                    true,
+                ),
+                (
+                    "cluster-prod-02 service=worker level=info retry=3".into(),
+                    false,
+                ),
+                (
+                    "cluster-dev-01 service=worker level=error retry=3".into(),
+                    false,
+                ),
+                (
+                    "cluster-prod-11 service=worker-pool level=error code=42".into(),
+                    true,
+                ),
+            ],
+        ),
+        Scenario::new(
+            "UTF-8 literals",
+            "*東京*警告*",
+            [
+                ("地域=東京 状態=警告 継続中".into(), true),
+                ("地域=東京 状態=正常 継続中".into(), false),
+                ("地域=大阪 状態=警告 継続中".into(), false),
+                ("地域=東京 状態=重大警告".into(), true),
+            ],
+        ),
+        repeated_literal("Repeated ASCII literal", 'a', 1_000, 80_000),
+        repeated_literal("Repeated UTF-8 literal", 'é', 100, 100_000),
+    ]
+}
+
+/// A star, a literal repeating one character and `?b`, against long runs of that character.
+fn repeated_literal(name: &'static str, ch: char, literal_len: usize, text_len: usize) -> Scenario {
+    let run = |len: usize| ch.to_string().repeat(len);
+    Scenario::new(
+        name,
+        format!("*{}?b", run(literal_len)),
+        [
+            (run(text_len), false),
+            (format!("{}xb", run(text_len)), true),
+            (format!("{}xc", run(text_len)), false),
+            (format!("{}-b", run(text_len / 2)), true),
+        ],
+    )
 }
 
 fn measure<T>(
@@ -66,34 +100,36 @@ fn measure<T>(
 ) {
     let matcher = compile(pattern);
     for &(input, expected) in inputs {
-        assert_eq!(matches(&matcher, input), expected, "{library}: {input}");
+        assert_eq!(
+            matches(&matcher, input),
+            expected,
+            "{scenario}, {library}: {input:.40}"
+        );
     }
 
-    let compile_ns = median_ns(
-        || {
-            for _ in 0..10_000 {
-                black_box(compile(black_box(pattern)));
-            }
-        },
-        10_000,
-    );
-    let match_ns = median_ns(
-        || {
-            for _ in 0..100_000 {
-                for &(input, _) in inputs {
-                    black_box(matches(black_box(&matcher), black_box(input)));
-                }
-            }
-        },
-        400_000,
-    );
+    let compile_ns = median_call_ns(|| {
+        black_box(compile(black_box(pattern)));
+    });
+    // Each call cycles through every input, so the time per match is a share of it.
+    let calls_per_match = f64::from(u32::try_from(inputs.len()).expect("few inputs"));
+    let match_ns = median_call_ns(|| {
+        for &(input, _) in inputs {
+            black_box(matches(black_box(&matcher), black_box(input)));
+        }
+    }) / calls_per_match;
     println!("| {scenario} | {library} | {compile_ns:.1} | {match_ns:.1} |");
 }
 
 fn main() {
     println!("| Scenario | Crate | Build (ns) | Match (ns) |");
     println!("| --- | --- | ---: | ---: |");
-    for (scenario, pattern, inputs) in SCENARIOS {
+    for scenario in scenarios() {
+        let inputs: Vec<(&str, bool)> = scenario
+            .inputs
+            .iter()
+            .map(|(input, expected)| (input.as_str(), *expected))
+            .collect();
+        let (scenario, pattern) = (scenario.name, scenario.pattern.as_str());
         measure(
             scenario,
             "wildtext",
