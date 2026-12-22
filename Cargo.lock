@@ -648,7 +648,7 @@ checksum = "f18219fbd41a807dec044965d4106bb4fdb1d3a4b70aac4e5510aacc80a9f140"
 
 [[package]]
 name = "wildtext"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "memchr",
  "rstest",
