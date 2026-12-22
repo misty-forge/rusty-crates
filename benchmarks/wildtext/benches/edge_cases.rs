@@ -3,11 +3,14 @@
 //! Each row reports the median time of one match and that time per byte of text,
 //! so that rows with the same pattern and growing text show whether the time is linear.
 
+mod common;
+
 use std::{
     hint::black_box,
     time::{Duration, Instant},
 };
 
+use common::median_ns;
 use wildtext::Pattern;
 
 struct Case {
@@ -149,25 +152,22 @@ fn cases() -> Vec<Case> {
     cases
 }
 
-/// Returns the median time of one call, using batches of at least about a millisecond.
-fn median(mut f: impl FnMut()) -> Duration {
+/// Returns the median time of one call in nanoseconds, in batches of about a millisecond.
+fn median_call_ns(mut f: impl FnMut()) -> f64 {
     let start = Instant::now();
     f();
     let once = start.elapsed().max(Duration::from_nanos(1));
     let per_batch = u32::try_from(Duration::from_millis(1).as_nanos() / once.as_nanos())
         .unwrap_or(u32::MAX)
         .max(1);
-
-    let mut samples = [Duration::ZERO; 9];
-    for sample in &mut samples {
-        let start = Instant::now();
-        for _ in 0..per_batch {
-            f();
-        }
-        *sample = start.elapsed() / per_batch;
-    }
-    samples.sort();
-    samples[samples.len() / 2]
+    median_ns(
+        || {
+            for _ in 0..per_batch {
+                f();
+            }
+        },
+        per_batch,
+    )
 }
 
 fn main() {
@@ -183,15 +183,15 @@ fn main() {
             case.name
         );
 
-        let time = median(|| {
+        let nanos = median_call_ns(|| {
             black_box(black_box(&pattern).matches(black_box(&case.text)));
         });
-        let micros = time.as_secs_f64() * 1e6;
+        let micros = nanos / 1e3;
         #[expect(
             clippy::cast_precision_loss,
             reason = "benchmark text lengths are far below 2^52"
         )]
-        let per_byte = time.as_secs_f64() * 1e9 / case.text.len() as f64;
+        let per_byte = nanos / case.text.len() as f64;
         println!(
             "| {} | {} | {} | {micros:.3} | {per_byte:.3} |",
             case.name,

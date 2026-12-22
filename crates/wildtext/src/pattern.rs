@@ -95,10 +95,9 @@ impl Pattern {
         let Some(last_star) = self.last_star else {
             return match_fixed(&self.segments, text) == Some("");
         };
-        let (head, tail) = self.segments.split_at(last_star);
-        let Some((star, tail)) = tail.split_first() else {
-            return false;
-        };
+        let head = &self.segments[..last_star];
+        let star = &self.segments[last_star];
+        let tail = &self.segments[last_star + 1..];
 
         // An earlier star can only move the start of the last star farther right,
         // so the leftmost match of the head leaves the most text for the tail.
@@ -281,13 +280,12 @@ impl Compiler {
         }
 
         let last_star = self.segments.iter().rposition(|segment| segment.wild.many);
-        // The `?`s of the last star's own segment match before the star, not after it.
         let tail_width = last_star.map_or(0, |index| {
-            let tail = &self.segments[index..];
-            tail.iter()
-                .map(|segment| segment.wild.min + segment.text.chars().count())
-                .sum::<usize>()
-                - tail[0].wild.min
+            self.segments[index].text.chars().count()
+                + self.segments[index + 1..]
+                    .iter()
+                    .map(|segment| segment.wild.min + segment.text.chars().count())
+                    .sum::<usize>()
         });
 
         Pattern {

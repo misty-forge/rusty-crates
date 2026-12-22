@@ -1,6 +1,10 @@
 //! Compares matcher construction and matching on shared wildcard syntax.
 
-use std::{hint::black_box, time::Instant};
+mod common;
+
+use std::hint::black_box;
+
+use common::median_ns;
 
 use globset::Glob;
 use wildmatch::WildMatch;
@@ -43,18 +47,6 @@ const SCENARIOS: [(&str, &str, Inputs); 3] = [
         ],
     ),
 ];
-
-fn median_ns(mut batch: impl FnMut(), operations_per_batch: u32) -> f64 {
-    batch();
-    let mut samples = [0.0; 9];
-    for sample in &mut samples {
-        let start = Instant::now();
-        batch();
-        *sample = start.elapsed().as_secs_f64() * 1e9 / f64::from(operations_per_batch);
-    }
-    samples.sort_by(f64::total_cmp);
-    samples[samples.len() / 2]
-}
 
 fn measure<T>(
     scenario: &str,
