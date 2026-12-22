@@ -664,3 +664,145 @@ fn test_empty_wildcards_between_text() {
     assert!(matches("a*?*b", "aXb"));
     assert!(!matches("a*?*b", "ab"));
 }
+
+/// A straightforward backtracking matcher used as the reference for `Pattern::matches`.
+fn reference_matches(pattern: &[char], text: &[char]) -> bool {
+    match pattern.split_first() {
+        None => text.is_empty(),
+        Some(('*', rest)) => (0..=text.len()).any(|i| reference_matches(rest, &text[i..])),
+        Some(('?', rest)) => !text.is_empty() && reference_matches(rest, &text[1..]),
+        Some((&c, rest)) => text.first() == Some(&c) && reference_matches(rest, &text[1..]),
+    }
+}
+
+/// Lists every string of up to `max_len` characters from the alphabet.
+fn all_strings(alphabet: &[char], max_len: usize) -> Vec<String> {
+    let mut all = vec![String::new()];
+    let mut last = vec![String::new()];
+    for _ in 0..max_len {
+        last = last
+            .iter()
+            .flat_map(|s| alphabet.iter().map(move |&c| format!("{s}{c}")))
+            .collect();
+        all.extend(last.iter().cloned());
+    }
+    all
+}
+
+#[test]
+fn test_matches_reference_exhaustively() {
+    let texts = all_strings(&['a', 'b', 'é'], 5);
+    for pattern in all_strings(&['a', 'é', '?', '*'], 5) {
+        let compiled = Pattern::new(&pattern);
+        let pattern_chars: Vec<char> = pattern.chars().collect();
+        for text in &texts {
+            let text_chars: Vec<char> = text.chars().collect();
+            assert_eq!(
+                compiled.matches(text),
+                reference_matches(&pattern_chars, &text_chars),
+                "pattern {pattern:?}, text {text:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn test_last_star_long_literal_repeated() {
+    let pattern = Pattern::new(format!("*{}?b", "a".repeat(1_000)));
+    assert!(!pattern.matches(&"a".repeat(80_000)));
+    assert!(pattern.matches(&format!("{}xb", "a".repeat(80_000))));
+    assert!(pattern.matches(&format!("{}xb", "a".repeat(1_000))));
+    assert!(!pattern.matches(&format!("{}xb", "a".repeat(999))));
+    assert!(!pattern.matches(&format!("{}b", "a".repeat(1_000))));
+}
+
+#[rstest]
+#[case("*aa", "baaa", true)]
+#[case("*aa", "baa", true)]
+#[case("*aa", "ba", false)]
+#[case("*aa", "aab", false)]
+#[case("*aba", "ababa", true)]
+#[case("*aba", "abab", false)]
+#[case("*éé", "xééé", true)]
+#[case("*aa?", "aaaa", true)]
+fn test_last_star_overlapping(#[case] pattern: &str, #[case] text: &str, #[case] expected: bool) {
+    assert_eq!(matches(pattern, text), expected);
+}
+
+#[rstest]
+#[case("*?", "🦀", true)]
+#[case("*??", "a🦀", true)]
+#[case("*??", "🦀", false)]
+#[case("*?é", "aéé", true)]
+#[case("*?é", "🦀é", true)]
+#[case("*?é", "é", false)]
+#[case("*é?", "xé🦀", true)]
+#[case("*é?", "x🦀é", false)]
+#[case("*a?b?", "xa🦀b世", true)]
+#[case("*a?b?", "xa🦀🦀b世", false)]
+#[case("*世?界", "世世🦀界", true)]
+#[case("*世?界", "世🦀🦀界", false)]
+fn test_last_star_utf8_tail(#[case] pattern: &str, #[case] text: &str, #[case] expected: bool) {
+    assert_eq!(matches(pattern, text), expected);
+}
+
+#[rstest]
+#[case("ab*bc", "abc", false)]
+#[case("ab*bc", "abbc", true)]
+#[case("a*a", "a", false)]
+#[case("?*??", "ab", false)]
+#[case("?*??", "abc", true)]
+#[case("abc*cde", "abcde", false)]
+#[case("x*xyz", "xyz", false)]
+#[case("🦀*🦀🦀", "🦀🦀", false)]
+#[case("🦀*🦀🦀", "🦀🦀🦀", true)]
+#[case("*abc", "ab", false)]
+fn test_last_star_tail_longer_than_rest(
+    #[case] pattern: &str,
+    #[case] text: &str,
+    #[case] expected: bool,
+) {
+    assert_eq!(matches(pattern, text), expected);
+}
+
+#[rstest]
+#[case("?é?", "🦀é世", true)]
+#[case("?é?", "🦀é", false)]
+#[case("a?c?e", "abcde", true)]
+#[case("a?c?e", "abcdef", false)]
+fn test_no_star(#[case] pattern: &str, #[case] text: &str, #[case] expected: bool) {
+    assert_eq!(matches(pattern, text), expected);
+}
+
+#[rstest]
+#[case("ab*", "ab", true)]
+#[case("ab*", "abc", true)]
+#[case("ab*", "a", false)]
+#[case("?*", "", false)]
+#[case("?*", "🦀", true)]
+#[case("*a*", "bab", true)]
+#[case("a*?", "a", false)]
+#[case("a*?", "a🦀", true)]
+fn test_trailing_star(#[case] pattern: &str, #[case] text: &str, #[case] expected: bool) {
+    assert_eq!(matches(pattern, text), expected);
+}
+
+#[rstest]
+#[case("*x*aa?b", "xaaaaab", true)]
+#[case("*x*aa?b", "aaxab", false)]
+#[case("*a*ab", "aXab", true)]
+#[case("*ab?d*", "abxabcdz", true)]
+#[case("*ab?d*cd", "abxabcdz", false)]
+#[case("*ab?d*cd", "abxabcdzcd", true)]
+#[case("a*b*c?e", "abXbcde", true)]
+fn test_several_stars(#[case] pattern: &str, #[case] text: &str, #[case] expected: bool) {
+    assert_eq!(matches(pattern, text), expected);
+}
+
+#[test]
+fn test_several_stars_last_long_literal_repeated() {
+    let pattern = Pattern::new(format!("*x*{}?b", "a".repeat(1_000)));
+    assert!(!pattern.matches(&format!("x{}", "a".repeat(80_000))));
+    assert!(pattern.matches(&format!("x{}xb", "a".repeat(80_000))));
+    assert!(!pattern.matches(&format!("{}xb", "a".repeat(80_000))));
+}

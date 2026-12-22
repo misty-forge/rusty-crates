@@ -30,6 +30,11 @@ use crate::utf8::utf8_char_width;
 #[derive(Debug, PartialEq, Clone, Default)]
 pub struct Pattern {
     segments: Vec<Segment>,
+    /// The index of the last segment with a star, if any.
+    last_star: Option<usize>,
+    /// The number of characters that the segments after the last star match,
+    /// including the text of the last star's own segment.
+    tail_width: usize,
 }
 
 impl Pattern {
@@ -87,55 +92,93 @@ impl Pattern {
     /// assert!(!pattern.matches("no match here"));
     /// ```
     pub fn matches(&self, text: &str) -> bool {
-        let mut segments = self.segments.as_slice();
-        let mut text = text;
-        let mut retry: Option<StarMatch<'_, '_>> = None;
+        let Some(last_star) = self.last_star else {
+            return match_fixed(&self.segments, text) == Some("");
+        };
+        let (head, tail) = self.segments.split_at(last_star);
+        let Some((star, tail)) = tail.split_first() else {
+            return false;
+        };
 
-        loop {
-            while let Some((segment, rest)) = segments.split_first() {
-                for _ in 0..segment.wild.min {
-                    let Some(&b) = text.as_bytes().first() else {
-                        return false;
-                    };
-                    text = &text[utf8_char_width(b)..];
-                }
+        // An earlier star can only move the start of the last star farther right,
+        // so the leftmost match of the head leaves the most text for the tail.
+        let Some(text) = match_head(head, text).and_then(|text| skip_chars(text, star.wild.min))
+        else {
+            return false;
+        };
 
-                if segment.wild.many {
-                    if segment.text.is_empty() {
-                        return true;
-                    }
-                    // An earlier star can only move this search farther right.
-                    // Once this star is reached, only its own retries matter.
-                    let mut star = StarMatch {
-                        needle: &segment.text,
-                        rest,
-                        remaining: text,
-                    };
-                    let Some(suffix) = star.next_suffix() else {
-                        return false;
-                    };
-                    retry = Some(star);
-                    text = suffix;
-                } else if let Some(suffix) = text.strip_prefix(&segment.text) {
-                    text = suffix;
-                } else {
-                    break;
-                }
-                segments = rest;
+        // The text after the last star contains no stars, so it matches a fixed number
+        // of characters and can only match at the end of the text.
+        let Some(start) = last_chars_start(text, self.tail_width) else {
+            return false;
+        };
+        text[start..]
+            .strip_prefix(star.text.as_str())
+            .and_then(|text| match_fixed(tail, text))
+            == Some("")
+    }
+}
+
+/// Matches segments that may contain stars, choosing the leftmost match for each star
+/// and retrying only the most recent one, and returns the text after the match.
+fn match_head<'text>(segments: &[Segment], mut text: &'text str) -> Option<&'text str> {
+    let mut segments = segments;
+    let mut retry: Option<StarMatch<'_, '_>> = None;
+
+    loop {
+        while let Some((segment, rest)) = segments.split_first() {
+            text = skip_chars(text, segment.wild.min)?;
+
+            if segment.wild.many {
+                // An earlier star can only move this search farther right.
+                // Once this star is reached, only its own retries matter.
+                let mut star = StarMatch {
+                    needle: &segment.text,
+                    rest,
+                    remaining: text,
+                };
+                text = star.next_suffix()?;
+                retry = Some(star);
+            } else if let Some(suffix) = text.strip_prefix(segment.text.as_str()) {
+                text = suffix;
+            } else {
+                break;
             }
-
-            if segments.is_empty() && text.is_empty() {
-                return true;
-            }
-            let Some(star) = &mut retry else {
-                return false;
-            };
-            let Some(suffix) = star.next_suffix() else {
-                return false;
-            };
-            segments = star.rest;
-            text = suffix;
+            segments = rest;
         }
+
+        if segments.is_empty() {
+            return Some(text);
+        }
+        let star = retry.as_mut()?;
+        text = star.next_suffix()?;
+        segments = star.rest;
+    }
+}
+
+/// Matches segments without stars at the start of the text and returns the text after them.
+fn match_fixed<'text>(segments: &[Segment], mut text: &'text str) -> Option<&'text str> {
+    for segment in segments {
+        text = skip_chars(text, segment.wild.min)?;
+        text = text.strip_prefix(segment.text.as_str())?;
+    }
+    Some(text)
+}
+
+/// Skips `count` characters at the start of the text.
+fn skip_chars(mut text: &str, count: usize) -> Option<&str> {
+    for _ in 0..count {
+        let &b = text.as_bytes().first()?;
+        text = &text[utf8_char_width(b)..];
+    }
+    Some(text)
+}
+
+/// Returns the byte offset of the last `count` characters of the text.
+fn last_chars_start(text: &str, count: usize) -> Option<usize> {
+    match count.checked_sub(1) {
+        None => Some(text.len()),
+        Some(n) => text.char_indices().nth_back(n).map(|(i, _)| i),
     }
 }
 
@@ -237,8 +280,20 @@ impl Compiler {
             self.segments.push(self.next);
         }
 
+        let last_star = self.segments.iter().rposition(|segment| segment.wild.many);
+        // The `?`s of the last star's own segment match before the star, not after it.
+        let tail_width = last_star.map_or(0, |index| {
+            let tail = &self.segments[index..];
+            tail.iter()
+                .map(|segment| segment.wild.min + segment.text.chars().count())
+                .sum::<usize>()
+                - tail[0].wild.min
+        });
+
         Pattern {
             segments: self.segments,
+            last_star,
+            tail_width,
         }
     }
 }
