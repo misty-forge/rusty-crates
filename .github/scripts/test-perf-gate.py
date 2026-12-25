@@ -153,6 +153,7 @@ dependencies = ["one"]
     "crates/one/Cargo.toml": '[package]\nname = "one"\n',
     "crates/one/src/lib.rs": "#!/bin/sh\nCOUNT=1000\n",
     "benchmarks/one/Cargo.toml": '[package]\nname = "one-bench"\n[[bench]]\nname = "perf_gate"\n',
+    "benchmarks/one/perf-gate.toml": "",
     "benchmarks/one/benches/perf_gate.rs": 'if [ "$1" = --list ]; then echo case; else eval "$RUN"; echo $COUNT; fi\n',
 }
 
@@ -253,9 +254,22 @@ class GateTest(unittest.TestCase):
         """Don't fall back to the default for a misspelled or invalid setting."""
         for config in ("treshold = 5", 'threshold = "5"', "threshold = -1", "threshold = nan", "threshold = true"):
             with self.subTest(config), tempfile.TemporaryDirectory() as tmp:
-                (Path(tmp) / "perf-gate.toml").write_text(config, encoding="utf-8")
+                path = Path(tmp) / "perf-gate.toml"
+                path.write_text(config, encoding="utf-8")
                 with self.assertRaises(ValueError):
-                    GATE["read_threshold"](Path(tmp))
+                    GATE["read_threshold"](path)
+
+    def test_crate_that_is_not_enabled(self) -> None:
+        """Measure nothing for a crate without a configuration, even when it changes."""
+        (self.repo / "benchmarks/one/perf-gate.toml").unlink()
+        result = self.compare("", "COUNT=2000\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("No measured crate is affected", result.stdout)
+
+    def test_enabled_crate_without_a_workload_is_an_error(self) -> None:
+        """Don't pass a crate that is enabled but has nothing to measure."""
+        self.write("benchmarks/one/Cargo.toml", '[package]\nname = "one-bench"\n')
+        self.assertNotEqual(self.compare("", "COUNT=2000\n").returncode, 0)
 
     def test_unaffected(self) -> None:
         """Measure nothing without a change."""

@@ -5,15 +5,15 @@
 # ///
 """Compare the number of instructions that the crates execute with those of a base revision.
 
-The gate covers each package in `benchmarks/<name>` with benchmark targets named `perf_gate` or `perf_gate_<suffix>`,
-its workloads. A workload prints the names of its cases with `--list`, one per line, and runs a case a fixed number of
-times when given its name. It fails if the crate gives a wrong result.
+The gate covers each package in `benchmarks/<name>` that has a `perf-gate.toml`, which can set the threshold in percent
+with `threshold`. Its workloads are the benchmark targets named `perf_gate` or `perf_gate_<suffix>`. A workload prints
+the names of its cases with `--list`, one per line, and runs a case a fixed number of times when given its name. It
+fails if the crate gives a wrong result.
 
 The working tree is compared with the commit where HEAD forked from the base revision. Both sides run the workloads of
 the working tree and are built with its toolchain. Each case runs once on each side under cachegrind, whose counts
 repeat closely. A case that can't be built or doesn't succeed on the base in time is reported as new. The check fails
 when any other case exceeds its base by more than the threshold, or takes too long to be measured.
-A benchmark package can set its threshold in percent with `threshold` in `perf-gate.toml`.
 
 Only crates affected by the changes are measured. Valgrind runs on Linux, elsewhere the measurement runs in Docker.
 """
@@ -43,7 +43,7 @@ IMAGE = "rust:1-trixie"
 # Seconds for a case to finish without valgrind. Cases take a fraction of a second, and one that exceeds this, as with a
 # quadratic algorithm, would take too long under valgrind.
 TIMEOUT = 10
-# The optional configuration of a benchmark package, and the threshold in percent without one.
+# The file that puts a benchmark package under the gate, and the threshold in percent when it sets none.
 CONFIG = "perf-gate.toml"
 DEFAULT_THRESHOLD = 1.0
 # Where the container leaves the results, next to the sources.
@@ -135,11 +135,8 @@ def valid_threshold(value: object) -> float:
     return float(value)
 
 
-def read_threshold(package: Path) -> float:
-    """Return the threshold that a benchmark package configures, or the default."""
-    path = package / CONFIG
-    if not path.is_file():
-        return DEFAULT_THRESHOLD
+def read_threshold(path: Path) -> float:
+    """Return the threshold in a configuration file, or the default if it sets none."""
     config = tomllib.loads(path.read_text(encoding="utf-8"))
     if unknown := config.keys() - {"threshold"}:
         msg = f"unknown settings in {path}: {', '.join(sorted(unknown))}"
@@ -157,9 +154,14 @@ def read_workspace(root: Path) -> tuple[list[Crate], dict[str, str]]:
         manifest = tomllib.loads((root / member / "Cargo.toml").read_text(encoding="utf-8"))
         package = manifest["package"]["name"]
         directories[package] = member
+        config = root / member / CONFIG
+        if not config.is_file():
+            continue
         workloads = tuple(b["name"] for b in manifest.get("bench", []) if WORKLOAD.fullmatch(b["name"]))
-        if member.startswith("benchmarks/") and workloads:
-            crates.append(Crate(Path(member).name, package, member, workloads, read_threshold(root / member)))
+        if not workloads:
+            msg = f"{member} has a {CONFIG} but no benchmark target named perf_gate"
+            raise ValueError(msg)
+        crates.append(Crate(Path(member).name, package, member, workloads, read_threshold(config)))
     return crates, directories
 
 
