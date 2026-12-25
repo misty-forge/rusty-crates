@@ -234,11 +234,12 @@ bench)
         echo '{"reason": "compiler-message", "message": {"level": "error", "spans": [{}], "rendered": "broken"}}'
         exit 101
     fi
-    exe="$CARGO_TARGET_DIR/perf_gate"
+    for arg; do case $arg in --bench=*) name=${arg#*=} ;; esac; done
+    exe="$CARGO_TARGET_DIR/$name"
     mkdir -p "$CARGO_TARGET_DIR"
-    cat crates/one/src/lib.rs benchmarks/one/benches/perf_gate.rs > "$exe"
+    cat crates/one/src/lib.rs "benchmarks/one/benches/$name.rs" > "$exe"
     chmod +x "$exe"
-    echo '{"executable": "'"$exe"'", "target": {"name": "perf_gate"}}' ;;
+    echo '{"executable": "'"$exe"'", "target": {"name": "'"$name"'"}}' ;;
 esac
 """,
     "rustup": "echo test-toolchain",
@@ -399,13 +400,13 @@ class GateTest(unittest.TestCase):
         self.assertNotEqual(self.compare("", "COUNT=2000\n").returncode, 0)
 
     def test_repeated_case_is_an_error(self) -> None:
-        """Don't let a case hide another one with its name in the report."""
-        self.write(
-            "benchmarks/one/benches/perf_gate.rs", 'if [ "$1" = --list ]; then echo a; echo a; else echo 1; fi\n'
-        )
-        result = self.compare("", "COUNT=2000\n")
+        """Don't let a case hide one with the same name in another workload of the crate."""
+        manifest, workload = "benchmarks/one/Cargo.toml", "benchmarks/one/benches/perf_gate.rs"
+        self.write(manifest, FILES[manifest] + '[[bench]]\nname = "perf_gate_more"\n')
+        self.write("benchmarks/one/benches/perf_gate_more.rs", FILES[workload])
+        result = self.compare("", "COUNT=1001\n")
         self.assertNotEqual(result.returncode, 0, result.stdout)
-        self.assertIn("several cases named a", result.stderr)
+        self.assertIn("several cases named case", result.stderr)
 
     def test_unaffected(self) -> None:
         """Measure nothing without a change."""
