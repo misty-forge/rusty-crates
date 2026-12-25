@@ -17,8 +17,8 @@ jobs:
       - env:
           TITLE: ${{ github.event.pull_request.title }}
         run: |
-          pattern='^[a-z]+(\([^)]+\))?!?: .+'
-          [[ "$TITLE" =~ $pattern ]] || { echo 'Use a Conventional Commit title'; exit 1; }
+          pattern='^(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(\([^)]+\))?!?: .+'
+          [[ "$TITLE" =~ $pattern ]] || { echo 'Use a Conventional Commit title with a type listed under "Commit types" in CONTRIBUTING.md'; exit 1; }
 
   check:
     runs-on: ubuntu-latest
