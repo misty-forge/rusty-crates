@@ -12,7 +12,7 @@ best result in each scenario is in bold. The tables in the
 benchmark, with crate versions and thousands separators added.
 
 ```sh
-cargo bench --locked -p wildtext-bench --bench comparison
+just bench wildtext comparison
 ```
 
 ## edge_cases
@@ -22,7 +22,7 @@ star. It reports the time per byte of text as well as per match, so rows with th
 same pattern and growing text show whether the time is linear.
 
 ```sh
-cargo bench --locked -p wildtext-bench --bench edge_cases
+just bench wildtext edge_cases
 ```
 
 ## short_texts
@@ -32,5 +32,5 @@ of 4 to 16 bytes, such as field names. It reports instructions as well as time o
 Apple silicon, and on Linux where the performance counters are available.
 
 ```sh
-cargo bench --locked -p wildtext-bench --bench short_texts
+just bench wildtext short_texts
 ```
