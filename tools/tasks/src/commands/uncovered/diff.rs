@@ -1,12 +1,26 @@
 //! Finds the Rust lines that the working tree changes.
 
-use std::{collections::BTreeMap, error::Error, ops::RangeInclusive, process::Command};
+use std::{collections::BTreeMap, error::Error, fs, ops::RangeInclusive, process::Command};
 
 /// Changed line ranges by slash-separated path from the repository root.
 pub(super) type ChangedLines = BTreeMap<String, Vec<RangeInclusive<u32>>>;
 
-/// Returns the lines that differ from the merge base of `base` and `HEAD`, including untracked files.
-pub(super) fn changed_lines(base: &str) -> Result<ChangedLines, Box<dyn Error>> {
+/// Changed lines together with the state of the sources they were found in.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Changes {
+    pub(super) lines: ChangedLines,
+    /// Contents of the changed files in the order of `lines`, or `None` for an unreadable one.
+    pub(super) sources: Vec<Option<Vec<u8>>>,
+}
+
+/// Returns the changes since the merge base of `base` and `HEAD`, including untracked files.
+pub(super) fn changes(base: &str) -> Result<Changes, Box<dyn Error>> {
+    let lines = changed_lines(base)?;
+    let sources = lines.keys().map(|path| fs::read(path).ok()).collect();
+    Ok(Changes { lines, sources })
+}
+
+fn changed_lines(base: &str) -> Result<ChangedLines, Box<dyn Error>> {
     let diff = git(&diff_args(base))?;
     let mut changed = parse(&diff)?;
     let untracked = git(&[

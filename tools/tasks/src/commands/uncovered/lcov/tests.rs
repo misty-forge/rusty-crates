@@ -13,7 +13,7 @@ DA:1,2
 DA:2,0,checksum
 end_of_record
 SF:/other/b.rs
-DA:1,0
+DA:1,5
 end_of_record
 SF:/repo/a.rs
 DA:1,0

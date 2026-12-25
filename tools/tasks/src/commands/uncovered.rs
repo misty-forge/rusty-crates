@@ -10,33 +10,33 @@ use std::{
 use crate::command::CommandExt;
 
 use super::coverage;
-use diff::ChangedLines;
+use diff::{ChangedLines, Changes};
 use lcov::Report;
 
 /// Generates the coverage report and prints the uncovered lines changed since the merge base with `base`.
 pub(crate) fn run(base: &str) -> Result<(), Box<dyn Error>> {
-    print!("{}", analyze(base, || diff::changed_lines(base), measure)?);
+    print!("{}", analyze(base, || diff::changes(base), measure)?);
     Ok(())
 }
 
 fn analyze(
     base: &str,
-    changed_lines: impl Fn() -> Result<ChangedLines, Box<dyn Error>>,
+    changes: impl Fn() -> Result<Changes, Box<dyn Error>>,
     measure: impl FnOnce() -> Result<Report, Box<dyn Error>>,
 ) -> Result<String, Box<dyn Error>> {
     // Read the changes first to reject an unknown base before the slow coverage run.
-    let changed = changed_lines()?;
-    if changed.is_empty() {
+    let before = changes()?;
+    if before.lines.is_empty() {
         return Ok(format!(
             "No Rust lines changed since the merge base with {base}.\n"
         ));
     }
     let report = measure()?;
-    // An edit during the run can shift lines, so the report wouldn't match the changes.
-    if changed_lines()? != changed {
+    // The report describes the measured sources, so it says nothing about later edits.
+    if changes()? != before {
         return Err("Rust files changed during the coverage run, so run the recipe again".into());
     }
-    Ok(summary(&changed, &report, base))
+    Ok(summary(&before.lines, &report, base))
 }
 
 fn measure() -> Result<Report, Box<dyn Error>> {

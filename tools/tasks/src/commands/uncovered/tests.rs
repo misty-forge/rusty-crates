@@ -58,19 +58,49 @@ fn measures_code_behind_optional_features() {
     );
 }
 
-#[test]
-fn rejects_changes_made_during_the_coverage_run() {
-    let edited = std::cell::Cell::new(false);
-    let result = analyze(
+/// Analyzes a run that starts with one source and ends with another.
+fn analyze_edit(
+    before: &(RangeInclusive<u32>, &str),
+    after: &(RangeInclusive<u32>, &str),
+) -> Result<String, Box<dyn Error>> {
+    let measured = std::cell::Cell::new(false);
+    analyze(
         "main",
         || {
-            let line = if edited.get() { 7 } else { 1 };
-            Ok(changed(&[("src/a.rs", &[line..=line])]))
+            let (range, source) = if measured.get() { after } else { before };
+            Ok(Changes {
+                lines: changed(&[("src/a.rs", std::slice::from_ref(range))]),
+                sources: vec![Some(source.as_bytes().to_vec())],
+            })
         },
         || {
-            edited.set(true);
-            Ok(report("src/a.rs", &[(1, 1), (7, 0)]))
+            measured.set(true);
+            Ok(report("src/a.rs", &[(1, 1)]))
         },
+    )
+}
+
+#[test]
+fn rejects_edits_made_during_the_coverage_run() {
+    for (name, before, after) in [
+        ("moved lines", (1..=1, "a"), (7..=7, "a")),
+        ("same lines", (1..=1, "a"), (1..=1, "b")),
+        (
+            "untracked file",
+            (1..=u32::MAX, "a"),
+            (1..=u32::MAX, "a\nb"),
+        ),
+    ] {
+        let result = analyze_edit(&before, &after);
+        assert!(result.is_err(), "{name}: {result:?}");
+    }
+}
+
+#[test]
+fn accepts_sources_left_alone_during_the_coverage_run() {
+    let source = (1..=1, "a");
+    assert_eq!(
+        analyze_edit(&source, &source).unwrap(),
+        "Every measured line changed since the merge base with main is covered.\n"
     );
-    assert!(result.is_err(), "{result:?}");
 }
