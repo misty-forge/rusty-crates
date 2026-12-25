@@ -1,19 +1,30 @@
-//! Timing helpers shared by the benchmarks.
+//! Measuring helpers shared by the benchmarks.
 
-use std::time::{Duration, Instant};
+use std::{
+    convert::Infallible,
+    time::{Duration, Instant},
+};
+
+/// Returns the median of nine samples, taken after one that only warms up.
+pub(crate) fn median_sample<E>(mut sample: impl FnMut() -> Result<f64, E>) -> Result<f64, E> {
+    sample()?;
+    let mut samples = [0.0; 9];
+    for slot in &mut samples {
+        *slot = sample()?;
+    }
+    samples.sort_by(f64::total_cmp);
+    Ok(samples[samples.len() / 2])
+}
 
 /// Returns the median time of one operation in nanoseconds, over nine timed batches
 /// that each run `operations_per_batch` operations, after one warm-up batch.
 pub(crate) fn median_ns(mut batch: impl FnMut(), operations_per_batch: u32) -> f64 {
-    batch();
-    let mut samples = [0.0; 9];
-    for sample in &mut samples {
+    let Ok(median) = median_sample(|| {
         let start = Instant::now();
         batch();
-        *sample = start.elapsed().as_secs_f64() * 1e9 / f64::from(operations_per_batch);
-    }
-    samples.sort_by(f64::total_cmp);
-    samples[samples.len() / 2]
+        Ok::<_, Infallible>(start.elapsed().as_secs_f64() * 1e9 / f64::from(operations_per_batch))
+    });
+    median
 }
 
 /// Returns the median time of one call in nanoseconds, in batches of about a millisecond.

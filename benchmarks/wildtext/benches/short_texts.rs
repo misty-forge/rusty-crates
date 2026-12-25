@@ -16,10 +16,7 @@ use wildtext::Pattern;
 
 /// The number of times that one measured call goes through the texts,
 /// so that the cost of the measurement itself disappears.
-const ROUNDS: u32 = 1_000;
-
-/// The number of measured calls in each batch that counts instructions.
-const CALLS_PER_BATCH: u32 = 100;
+const ROUNDS: u32 = 100_000;
 
 struct Case {
     name: &'static str,
@@ -89,7 +86,7 @@ fn measure(case: &Case, texts: &[&str], expected: bool) {
     };
     let matches_per_call =
         f64::from(ROUNDS) * f64::from(u32::try_from(texts.len()).expect("few texts"));
-    let instructions = median_call_instructions(run, CALLS_PER_BATCH).map_or_else(
+    let instructions = median_call_instructions(run).map_or_else(
         |_| "n/a".to_owned(),
         |count| format!("{:.1}", count / matches_per_call),
     );
@@ -103,7 +100,7 @@ fn measure(case: &Case, texts: &[&str], expected: bool) {
 }
 
 fn main() {
-    if let Err(error) = median_call_instructions(|| (), 1_000) {
+    if let Err(error) = median_call_instructions(|| ()) {
         eprintln!("Instructions can't be counted here: {error}");
     }
     println!("| Case | Pattern | Texts match | Instructions | Match (ns) |");
