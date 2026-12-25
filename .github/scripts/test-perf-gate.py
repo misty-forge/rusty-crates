@@ -175,6 +175,12 @@ class SummaryTest(unittest.TestCase):
         self.assertIn("⚠️ <b>one</b>: nothing was compared (1 new)", only_new)
         self.assertNotIn("✅", only_new)
 
+    def test_new_case_that_is_too_slow(self) -> None:
+        """Tell that a case takes too long also when the base has nothing to compare."""
+        report = self.report("x86_64", ("a", None, None))
+        self.assertIn("| a | too slow |", self.summarize(report))
+        self.assertIn("| one | a |  |  | too slow | 10% |  |", GATE["render"](report))
+
     def test_counts_of_an_earlier_attempt(self) -> None:
         """Don't pass when a measuring job failed but the counts show no reason."""
         with tempfile.TemporaryDirectory() as tmp:

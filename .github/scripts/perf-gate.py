@@ -89,10 +89,10 @@ class Row:
 
     def change(self) -> str:
         """Return the change from the base in percent."""
+        if self.head is None:
+            return "too slow"
         growth = self.growth()
-        if growth is None:
-            return "new"
-        return "too slow" if math.isinf(growth) else f"{growth:+.2f}%"
+        return "new" if growth is None else f"{growth:+.2f}%"
 
     def growth(self) -> float | None:
         """Return the change in percent, infinite beyond what can be measured, or nothing without a base."""
@@ -517,7 +517,7 @@ def case_cell(report: Report, row: Row | None) -> str:
         return ""
     change = row.growth()
     if change is None:
-        return "new"
+        return row.change()
     if row.exceeds(report.thresholds[row.crate]):
         return f"{report.failure_mark} **{percent(change)}**"
     return percent(change)
