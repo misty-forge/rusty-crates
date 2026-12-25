@@ -5,9 +5,10 @@
 # ///
 """Compare the number of instructions that the crates execute with those of a base revision.
 
-The gate covers each package in `benchmarks/<name>` with benchmark targets named `perf_gate` or `perf_gate_<suffix>`,
-its workloads. A workload prints the names of its cases with `--list`, one per line, and runs a case a fixed number of
-times when given its name. It fails if the crate gives a wrong result.
+The gate covers each package in `benchmarks/<name>` that has a `perf-gate.toml`, which can set the threshold in percent
+with `threshold`. Its workloads are the benchmark targets named `perf_gate` or `perf_gate_<suffix>`. A workload prints
+the names of its cases with `--list`, one per line, and runs a case a fixed number of times when given its name. It
+fails if the crate gives a wrong result.
 
 The working tree is compared with the commit where HEAD forked from the base revision. Both sides run the workloads of
 the working tree and are built with its toolchain. Each case runs once on each side under cachegrind, whose counts
@@ -42,6 +43,9 @@ IMAGE = "rust:1-trixie"
 # Seconds for a case to finish without valgrind. Cases take a fraction of a second, and one that exceeds this, as with a
 # quadratic algorithm, would take too long under valgrind.
 TIMEOUT = 10
+# The file that puts a benchmark package under the gate, and the threshold in percent when it sets none.
+CONFIG = "perf-gate.toml"
+DEFAULT_THRESHOLD = 1.0
 # Where the container leaves the results, next to the sources.
 ROWS = "rows.json"
 # Changes to these affect every measurement. The root manifest is compared separately.
@@ -63,6 +67,7 @@ class Crate:
     package: str
     directory: str
     workloads: tuple[str, ...]
+    threshold: float
 
 
 @dataclass(frozen=True)
@@ -121,6 +126,23 @@ def changed_files(base: Path, head: Path) -> list[str]:
     return sorted(name for name in trees[0].keys() | trees[1].keys() if trees[0].get(name) != trees[1].get(name))
 
 
+def valid_threshold(value: object) -> float:
+    """Return a threshold in percent, or fail if it isn't one."""
+    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value) or value < 0:
+        msg = f"the threshold must be a finite number that isn't negative, not {value!r}"
+        raise ValueError(msg)
+    return float(value)
+
+
+def read_threshold(path: Path) -> float:
+    """Return the threshold in a configuration file, or the default if it sets none."""
+    config = tomllib.loads(path.read_text(encoding="utf-8"))
+    if unknown := config.keys() - {"threshold"}:
+        msg = f"unknown settings in {path}: {', '.join(sorted(unknown))}"
+        raise ValueError(msg)
+    return valid_threshold(config.get("threshold", DEFAULT_THRESHOLD))
+
+
 def read_workspace(root: Path) -> tuple[list[Crate], dict[str, str]]:
     """Return the crates under the gate and the directory of each workspace package.
 
@@ -131,9 +153,18 @@ def read_workspace(root: Path) -> tuple[list[Crate], dict[str, str]]:
         manifest = tomllib.loads((root / member / "Cargo.toml").read_text(encoding="utf-8"))
         package = manifest["package"]["name"]
         directories[package] = member
+        config = root / member / CONFIG
+        if not config.is_file():
+            continue
+        if not member.startswith("benchmarks/"):
+            # The base gets this package from the head, so the crate itself would be compared with itself.
+            msg = f"{CONFIG} belongs to a package in benchmarks, not to {member}"
+            raise ValueError(msg)
         workloads = tuple(b["name"] for b in manifest.get("bench", []) if WORKLOAD.fullmatch(b["name"]))
-        if member.startswith("benchmarks/") and workloads:
-            crates.append(Crate(Path(member).name, package, member, workloads))
+        if not workloads:
+            msg = f"{member} has a {CONFIG} but no benchmark target named perf_gate"
+            raise ValueError(msg)
+        crates.append(Crate(Path(member).name, package, member, workloads, read_threshold(config)))
     return crates, directories
 
 
@@ -353,39 +384,53 @@ def measure_in_docker(workdir: Path) -> list[Row]:
 # --- report
 
 
-def render(rows: list[Row], base: str, threshold: float, *, report_only: bool) -> str:
-    """Return the verdict and the counts as markdown."""
+def render(rows: list[Row], base: str, thresholds: dict[str, float], *, report_only: bool) -> str:
+    """Return the verdict by the threshold of each crate and the counts as markdown."""
     lines = ["## Performance gate", ""]
     if not rows:
         return "\n".join([*lines, "✅ No measured crate is affected.", ""])
-    failed = sum(row.exceeds(threshold) for row in rows)
+    failed = sum(row.exceeds(thresholds[row.crate]) for row in rows)
     new = sum(row.base is None for row in rows)
     if failed:
-        verdict = f"{failed} of {len(rows)} cases exceed the base by more than {threshold:g}%"
+        verdict = f"{failed} of {len(rows)} cases exceed the base by more than the threshold"
         icon = "⚠️" if report_only else "❌"
         hint = "Reported only." if report_only else "Add the `perf-regression-accepted` label if this is intended."
         lines += [f"{icon} **{verdict}.** {hint}", ""]
     elif new < len(rows):
-        lines += [f"✅ **No case exceeds the base by more than {threshold:g}%.**", ""]
+        lines += ["✅ **No case exceeds the base by more than the threshold.**", ""]
     if new:
         lines += [f"⚠️ {new} of {len(rows)} cases couldn't be measured on the base and weren't compared.", ""]
     lines += [f"Instructions compared with {base}:", ""]
-    lines += ["| Crate | Case | Base | Head | Change | |", "| --- | --- | ---: | ---: | ---: | --- |"]
+    lines += [
+        "| Crate | Case | Base | Head | Change | Threshold | |",
+        "| --- | --- | ---: | ---: | ---: | ---: | --- |",
+    ]
     for row in rows:
         base_count, head_count = ("" if count is None else f"{count:,}" for count in (row.base, row.head))
+        threshold = thresholds[row.crate]
         mark = "❌" if row.exceeds(threshold) else ""
         case = row.case.replace("|", r"\|")
-        lines.append(f"| {row.crate} | {case} | {base_count} | {head_count} | {row.change()} | {mark} |")
+        lines.append(
+            f"| {row.crate} | {case} | {base_count} | {head_count} | {row.change()} | {threshold:g}% | {mark} |"
+        )
     return "\n".join([*lines, ""])
 
 
-def finish(rows: list[Row], base: str, opts: argparse.Namespace) -> int:
+def finish(rows: list[Row], base: str, thresholds: dict[str, float], opts: argparse.Namespace) -> int:
     """Report the results and return the exit status."""
-    text = render(rows, base, opts.threshold, report_only=opts.report_only)
+    text = render(rows, base, thresholds, report_only=opts.report_only)
     print(text)
     if opts.markdown:
         opts.markdown.write_text(text, encoding="utf-8")
-    return int(not opts.report_only and any(row.exceeds(opts.threshold) for row in rows))
+    return int(not opts.report_only and any(row.exceeds(thresholds[row.crate]) for row in rows))
+
+
+def threshold_option(text: str) -> float:
+    """Return the threshold given on the command line."""
+    try:
+        return valid_threshold(float(text))
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(str(error)) from error
 
 
 def parse_args() -> argparse.Namespace:
@@ -393,17 +438,16 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=(__doc__ or "").partition("\n")[0])
     parser.add_argument("--base", default="origin/main", help="compare with where HEAD forked from this revision")
     parser.add_argument(
-        "--threshold", type=float, default=1.0, help="largest allowed increase in percent (default: %(default)g)"
+        "--threshold",
+        type=threshold_option,
+        help=f"largest allowed increase in percent, instead of that of each crate (default: {DEFAULT_THRESHOLD:g})",
     )
     parser.add_argument("--report-only", action="store_true", help="report cases over the threshold without failing")
     parser.add_argument("--markdown", type=Path, help="write the report to this file too")
     parser.add_argument("--list-affected", action="store_true", help="only print the names of the affected crates")
     # The directory with the sources of both sides, when running in the container.
     parser.add_argument("--prepared", type=Path, help=argparse.SUPPRESS)
-    opts = parser.parse_args()
-    if not math.isfinite(opts.threshold) or opts.threshold < 0:
-        parser.error("--threshold must be a finite number that isn't negative")
-    return opts
+    return parser.parse_args()
 
 
 def main() -> int:
@@ -425,7 +469,7 @@ def main() -> int:
             print(*(crate.name for crate in crates), sep="\n")
             return 0
         if not crates:
-            return finish([], commit, opts)
+            return finish([], commit, {}, opts)
         for crate in crates:
             shutil.copytree(base, workdir / "bases" / crate.name)
         if shutil.which("valgrind"):
@@ -434,7 +478,8 @@ def main() -> int:
             rows = measure_in_docker(workdir)
         else:
             sys.exit("Install valgrind on Linux, or Docker elsewhere.")
-    return finish(rows, commit, opts)
+    thresholds = {crate.name: crate.threshold if opts.threshold is None else opts.threshold for crate in crates}
+    return finish(rows, commit, thresholds, opts)
 
 
 if __name__ == "__main__":
