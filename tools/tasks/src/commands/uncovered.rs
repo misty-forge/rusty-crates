@@ -2,6 +2,7 @@
 
 mod diff;
 mod lcov;
+mod scratch;
 
 use std::{
     collections::BTreeMap, env, error::Error, fs, ops::RangeInclusive, path::Path,
@@ -13,14 +14,15 @@ use crate::command::CommandExt;
 use super::coverage;
 use diff::ChangedLines;
 use lcov::Report;
+use scratch::ScratchDir;
 
 /// Generates the coverage report and prints the uncovered lines changed since the merge base with `base`.
+/// Prints nothing if there are none.
 pub(crate) fn run(base: &str) -> Result<(), Box<dyn Error>> {
     let started = SystemTime::now();
     // Read the changes first to reject an unknown base before the slow coverage run.
     let changed = diff::changed_lines(base)?;
     if changed.is_empty() {
-        println!("No Rust lines changed since the merge base with {base}.");
         return Ok(());
     }
     let report = measure()?;
@@ -28,14 +30,16 @@ pub(crate) fn run(base: &str) -> Result<(), Box<dyn Error>> {
     if diff::modified_since(started)? {
         return Err("files changed during the coverage run, so run the recipe again".into());
     }
-    print!("{}", summary(&changed, &report, base));
+    print!("{}", uncovered_lines(&changed, &report));
     Ok(())
 }
 
 fn measure() -> Result<Report, Box<dyn Error>> {
-    coverage_command().run()?;
-    let report = fs::read_to_string(coverage::REPORT)
-        .map_err(|error| format!("could not read {}: {error}", coverage::REPORT))?;
+    let scratch = ScratchDir::new()?;
+    let report = scratch.path().join("lcov.info");
+    coverage_command(scratch.path(), &report).run_silently()?;
+    let report = fs::read_to_string(&report)
+        .map_err(|error| format!("could not read {}: {error}", report.display()))?;
     let root = env::current_dir()?.canonicalize()?;
     lcov::parse(&report, |path| {
         // A source that no longer exists can't be a changed file.
@@ -44,8 +48,11 @@ fn measure() -> Result<Report, Box<dyn Error>> {
     })
 }
 
-fn coverage_command() -> Command {
-    let mut command = coverage::new();
+fn coverage_command(target_dir: &Path, report: &Path) -> Command {
+    let mut command = coverage::new(report);
+    // Runs that share a directory delete each other's data when they overlap. That can leave an incomplete
+    // report, which looks like full coverage here.
+    command.env("CARGO_LLVM_COV_TARGET_DIR", target_dir);
     // A compiler cache can replace the workspace path in the report. An empty value disables a configured wrapper.
     command.env("RUSTC_WRAPPER", "");
     // The report has no records for code behind disabled features.
@@ -53,12 +60,12 @@ fn coverage_command() -> Command {
     command
 }
 
-fn summary(changed: &ChangedLines, report: &Report, base: &str) -> String {
+/// Lists the changed lines without hits as `path:line` links, one range per line.
+/// Files that the report leaves out, such as tests, have no hits to check.
+fn uncovered_lines(changed: &ChangedLines, report: &Report) -> String {
     let mut uncovered = String::new();
-    let mut unmeasured = String::new();
     for (path, ranges) in changed {
         let Some(hits) = report.get(Path::new(path)) else {
-            unmeasured.push_str(&format!("{path}\n"));
             continue;
         };
         for range in uncovered_ranges(ranges, hits) {
@@ -70,18 +77,7 @@ fn summary(changed: &ChangedLines, report: &Report, base: &str) -> String {
             uncovered.push('\n');
         }
     }
-    let mut summary = if !uncovered.is_empty() {
-        format!("Uncovered lines changed since the merge base with {base}:\n{uncovered}")
-    } else {
-        // The report has no records for lines without code or for other platforms' code.
-        format!("Every measured line changed since the merge base with {base} is covered.\n")
-    };
-    if !unmeasured.is_empty() {
-        summary.push_str(&format!(
-            "\nChanged files missing from the coverage report:\n{unmeasured}"
-        ));
-    }
-    summary
+    uncovered
 }
 
 /// Returns the changed lines without hits, joining the adjacent ones.

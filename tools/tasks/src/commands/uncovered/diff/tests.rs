@@ -94,3 +94,13 @@ fn notices_files_modified_after_the_start() {
     assert!(modified_since(SystemTime::UNIX_EPOCH).unwrap());
     assert!(!modified_since(now + day).unwrap());
 }
+
+#[test]
+fn leaves_out_benchmarks_and_contributor_tools() {
+    let args = diff_args("main");
+    let separator = args.iter().position(|&arg| arg == "--").unwrap();
+    assert_eq!(
+        args[separator + 1..],
+        ["*.rs", ":(exclude)benchmarks/", ":(exclude)tools/"]
+    );
+}

@@ -1,8 +1,15 @@
-use std::{error::Error, ffi::OsStr, process::Command};
+use std::{
+    error::Error,
+    ffi::OsStr,
+    io::{self, Write},
+    process::Command,
+};
 
 pub(crate) trait CommandExt {
     fn run(&mut self) -> Result<(), Box<dyn Error>>;
     fn run_quietly(&mut self) -> Result<(), Box<dyn Error>>;
+    /// Runs the command and shows its output, on standard error, only if it fails.
+    fn run_silently(&mut self) -> Result<(), Box<dyn Error>>;
 }
 
 impl CommandExt for Command {
@@ -17,6 +24,19 @@ impl CommandExt for Command {
             .map_err(|error| format!("could not run {self:?}: {error}"))?;
         if !status.success() {
             return Err(format!("{self:?} failed with {status}").into());
+        }
+        Ok(())
+    }
+
+    fn run_silently(&mut self) -> Result<(), Box<dyn Error>> {
+        let output = self
+            .output()
+            .map_err(|error| format!("could not run {self:?}: {error}"))?;
+        if !output.status.success() {
+            let mut stderr = io::stderr().lock();
+            stderr.write_all(&output.stdout)?;
+            stderr.write_all(&output.stderr)?;
+            return Err(format!("{self:?} failed with {}", output.status).into());
         }
         Ok(())
     }

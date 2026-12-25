@@ -5,21 +5,19 @@ use std::{
     time::SystemTime,
 };
 
+use super::coverage;
+
 /// Changed line ranges by slash-separated path from the repository root.
 pub(super) type ChangedLines = BTreeMap<String, Vec<RangeInclusive<u32>>>;
 
 /// Returns the lines that differ from the merge base of `base` and `HEAD`, including untracked files.
+/// Leaves out the packages that the coverage report excludes.
 pub(super) fn changed_lines(base: &str) -> Result<ChangedLines, Box<dyn Error>> {
     let diff = git(&diff_args(base))?;
     let mut changed = parse(&diff)?;
-    let untracked = git(&[
-        "ls-files",
-        "--others",
-        "--exclude-standard",
-        "-z",
-        "--",
-        "*.rs",
-    ])?;
+    let mut untracked_args = vec!["ls-files", "--others", "--exclude-standard", "-z", "--"];
+    untracked_args.extend(coverage::SOURCES);
+    let untracked = git(&untracked_args)?;
     for path in untracked.split_terminator('\0') {
         changed
             .entry(path.to_owned())
@@ -46,7 +44,7 @@ pub(super) fn modified_since(time: SystemTime) -> Result<bool, Box<dyn Error>> {
 
 fn diff_args(base: &str) -> Vec<&str> {
     // The options override user configuration that would change the format.
-    vec![
+    let mut args = vec![
         "-c",
         "core.quotePath=false",
         "diff",
@@ -63,8 +61,9 @@ fn diff_args(base: &str) -> Vec<&str> {
         "--dst-prefix=b/",
         base,
         "--",
-        "*.rs",
-    ]
+    ];
+    args.extend(coverage::SOURCES);
+    args
 }
 
 fn git(args: &[&str]) -> Result<String, Box<dyn Error>> {
