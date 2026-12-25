@@ -4,7 +4,7 @@ mod common;
 
 use std::hint::black_box;
 
-use common::median_call_ns;
+use common::{Benchmark, Timing, end_report, measure_interleaved};
 
 use globset::Glob;
 use wildmatch::WildMatch;
@@ -33,12 +33,12 @@ impl Scenario {
     }
 }
 
-/// The median times of one library in a scenario, in nanoseconds.
-struct Timing {
+/// The times of one library in a scenario.
+struct LibraryTimings {
     library: &'static str,
-    build: f64,
-    matching: f64,
-    other: f64,
+    build: Timing,
+    matching: Timing,
+    other: Timing,
 }
 
 fn scenarios() -> Vec<Scenario> {
@@ -92,15 +92,22 @@ fn repeated_literal(name: &'static str, ch: char, literal_len: usize, text_len: 
     )
 }
 
-fn measure<T>(
-    scenario: &Scenario,
+/// The benchmarks of one library in a scenario.
+struct LibraryBenchmarks<'a> {
     library: &'static str,
-    compile: impl Fn(&str) -> T,
-    matches: impl Fn(&T, &str) -> bool,
-) -> Timing {
+    /// Building the pattern, then matching the texts that match and those that don't.
+    benchmarks: [Benchmark<'a>; 3],
+}
+
+fn library_benchmarks<'a, T: 'a>(
+    scenario: &'a Scenario,
+    library: &'static str,
+    compile: impl Fn(&str) -> T + 'a,
+    matches: impl Fn(&T, &str) -> bool + Copy + 'a,
+) -> LibraryBenchmarks<'a> {
     let pattern = scenario.pattern.as_str();
-    let matcher = compile(pattern);
-    let match_ns = |texts: &[String; 2], expected: bool| {
+    let match_benchmark = |texts: &'a [String; 2], expected: bool| {
+        let matcher = compile(pattern);
         for text in texts {
             assert_eq!(
                 matches(&matcher, text),
@@ -109,39 +116,40 @@ fn measure<T>(
                 scenario.name
             );
         }
-        // Each call goes through both texts, so the time per match is half of it.
-        median_call_ns(|| {
+        // Each call goes through both texts.
+        Benchmark::new(2.0, move || {
             for text in texts {
                 black_box(matches(black_box(&matcher), black_box(text)));
             }
-        }) / 2.0
+        })
     };
+    let matching = match_benchmark(&scenario.matching, true);
+    let other = match_benchmark(&scenario.other, false);
+    let build = Benchmark::new(1.0, move || {
+        black_box(compile(black_box(pattern)));
+    });
 
-    Timing {
+    LibraryBenchmarks {
         library,
-        build: median_call_ns(|| {
-            black_box(compile(black_box(pattern)));
-        }),
-        matching: match_ns(&scenario.matching, true),
-        other: match_ns(&scenario.other, false),
+        benchmarks: [build, matching, other],
     }
 }
 
-fn measure_all(scenario: &Scenario) -> [Timing; 4] {
+fn scenario_benchmarks(scenario: &Scenario) -> [LibraryBenchmarks<'_>; 4] {
     [
-        measure(
+        library_benchmarks(
             scenario,
             "wildtext",
             |pattern| Pattern::new(pattern),
             Pattern::matches,
         ),
-        measure(
+        library_benchmarks(
             scenario,
             "glob",
             |pattern| glob::Pattern::new(pattern).expect("valid glob benchmark pattern"),
             glob::Pattern::matches,
         ),
-        measure(
+        library_benchmarks(
             scenario,
             "globset",
             |pattern| {
@@ -151,49 +159,85 @@ fn measure_all(scenario: &Scenario) -> [Timing; 4] {
             },
             |matcher, input| matcher.is_match(input),
         ),
-        measure(scenario, "wildmatch", WildMatch::new, WildMatch::matches),
+        library_benchmarks(scenario, "wildmatch", WildMatch::new, WildMatch::matches),
     ]
 }
 
+/// Measures all scenarios together and returns the timings of the libraries in each.
+fn measure(scenarios: &[Scenario]) -> Vec<[LibraryTimings; 4]> {
+    let mut benchmarks = Vec::new();
+    let libraries: Vec<_> = scenarios
+        .iter()
+        .map(|scenario| {
+            scenario_benchmarks(scenario).map(|library| {
+                benchmarks.extend(library.benchmarks);
+                library.library
+            })
+        })
+        .collect();
+
+    let mut timings = measure_interleaved(benchmarks).into_iter();
+    let mut next = || timings.next().expect("a timing for each benchmark");
+    libraries
+        .into_iter()
+        .map(|libraries| {
+            libraries.map(|library| LibraryTimings {
+                library,
+                build: next(),
+                matching: next(),
+                other: next(),
+            })
+        })
+        .collect()
+}
+
+/// Checks if the ranges between the quartiles overlap, so that the noise may
+/// explain the difference.
+fn overlap(a: &Timing, b: &Timing) -> bool {
+    a.lower <= b.upper && b.lower <= a.upper
+}
+
 /// Formats one time of each library, with the shortest in bold.
-/// Times that look the same when rounded share the first place.
-fn cells(timings: &[Timing; 4], time: impl Fn(&Timing) -> f64) -> [String; 4] {
-    let best = timings.iter().map(&time).fold(f64::INFINITY, f64::min);
-    let best = format!("{best:.1}");
+/// Times that the noise doesn't tell from the shortest are in bold too.
+fn cells(timings: &[LibraryTimings; 4], timing: impl Fn(&LibraryTimings) -> Timing) -> [String; 4] {
+    let timings = timings.each_ref().map(timing);
+    let best = timings
+        .iter()
+        .min_by(|a, b| a.median.total_cmp(&b.median))
+        .expect("four libraries");
     timings.each_ref().map(|timing| {
-        let cell = format!("{:.1}", time(timing));
-        if cell == best {
-            format!("**{cell}**")
+        let (median, spread) = (timing.median, timing.spread());
+        if overlap(timing, best) {
+            format!("**{median:.1}** {spread}")
         } else {
-            cell
+            format!("{median:.1} {spread}")
         }
     })
 }
 
 fn main() {
-    let results: Vec<_> = scenarios()
-        .iter()
-        .map(|scenario| (scenario.name, measure_all(scenario)))
-        .collect();
+    let scenarios = scenarios();
+    let timings = measure(&scenarios);
 
     println!("Texts that match:\n");
     println!("| Scenario | Crate | Build (ns) | Match (ns) |");
     println!("| --- | --- | ---: | ---: |");
-    for (scenario, timings) in &results {
-        let build = cells(timings, |timing| timing.build);
-        let matching = cells(timings, |timing| timing.matching);
-        for ((timing, build), matching) in timings.iter().zip(build).zip(matching) {
-            println!("| {scenario} | {} | {build} | {matching} |", timing.library);
+    for (Scenario { name, .. }, timings) in scenarios.iter().zip(&timings) {
+        let build = cells(timings, |timings| timings.build);
+        let matching = cells(timings, |timings| timings.matching);
+        for ((timings, build), matching) in timings.iter().zip(build).zip(matching) {
+            println!("| {name} | {} | {build} | {matching} |", timings.library);
         }
     }
 
     println!("\nTexts that don't match:\n");
     println!("| Scenario | Crate | Match (ns) |");
     println!("| --- | --- | ---: |");
-    for (scenario, timings) in &results {
-        let other = cells(timings, |timing| timing.other);
-        for (timing, other) in timings.iter().zip(other) {
-            println!("| {scenario} | {} | {other} |", timing.library);
+    for (Scenario { name, .. }, timings) in scenarios.iter().zip(&timings) {
+        let other = cells(timings, |timings| timings.other);
+        for (timings, other) in timings.iter().zip(other) {
+            println!("| {name} | {} | {other} |", timings.library);
         }
     }
+    end_report();
 }

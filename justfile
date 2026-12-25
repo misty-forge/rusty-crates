@@ -61,6 +61,10 @@ uncovered base="origin/main":
 semver package:
     @semver
 
+# Run all benchmarks of a crate or a named one, as in `just bench wildtext comparison`.
+bench package name="":
+    @bench
+
 # Compare the instruction counts of the affected crates with those of the base (needs uv, and Docker outside Linux).
 perf-gate *options:
     @perf-gate

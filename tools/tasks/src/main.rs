@@ -10,8 +10,8 @@ use std::{env, error::Error, path::Path};
 use cargo::tools::{CargoTool, ensure_llvm_tools};
 use command::{CommandExt, run_all};
 use commands::{
-    audit, catalog, coverage, doc, features, fmt, lint, new, perf_gate, publish, semver, test,
-    uncovered,
+    audit, bench, catalog, coverage, doc, features, fmt, lint, new, perf_gate, publish, semver,
+    test, uncovered,
 };
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -53,6 +53,10 @@ fn main() -> Result<(), Box<dyn Error>> {
             ensure_llvm_tools()?;
             CargoTool::LLVM_COV.ensure_installed()?;
             uncovered::run(&base)
+        }
+        "bench" => {
+            let package = argument.ok_or("expected a package name")?;
+            bench::new(&package, &args.next().unwrap_or_default()).run()
         }
         "perf-gate" => perf_gate::new(argument.into_iter().chain(args)).run(),
         "semver" => {

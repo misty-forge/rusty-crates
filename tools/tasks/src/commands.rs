@@ -1,4 +1,5 @@
 pub(crate) mod audit;
+pub(crate) mod bench;
 pub(crate) mod catalog;
 pub(crate) mod coverage;
 pub(crate) mod doc;

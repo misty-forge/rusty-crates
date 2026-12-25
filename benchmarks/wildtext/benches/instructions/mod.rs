@@ -2,7 +2,16 @@
 
 use std::io;
 
-use crate::common::median_sample;
+/// Returns the median of nine samples, taken after one that only warms up.
+fn median_sample(mut sample: impl FnMut() -> io::Result<f64>) -> io::Result<f64> {
+    sample()?;
+    let mut samples = [0.0; 9];
+    for slot in &mut samples {
+        *slot = sample()?;
+    }
+    samples.sort_by(f64::total_cmp);
+    Ok(samples[samples.len() / 2])
+}
 
 /// Returns the median number of instructions of one call.
 ///

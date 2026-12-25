@@ -8,7 +8,7 @@ mod repeated_literal_cases;
 
 use std::hint::black_box;
 
-use common::median_call_ns;
+use common::{Benchmark, end_report, measure_interleaved};
 use wildtext::Pattern;
 
 struct Case {
@@ -142,33 +142,41 @@ fn cases() -> Vec<Case> {
     cases
 }
 
+/// Checks the result of a case and returns the benchmark of its match.
+fn benchmark(case: &Case) -> Benchmark<'_> {
+    let pattern = Pattern::new(&case.pattern);
+    assert_eq!(
+        pattern.matches(&case.text),
+        case.expected,
+        "{}: {}",
+        case.group,
+        case.name
+    );
+    Benchmark::new(1.0, move || {
+        black_box(black_box(&pattern).matches(black_box(&case.text)));
+    })
+}
+
 fn main() {
+    let cases = cases();
+    let timings = measure_interleaved(cases.iter().map(benchmark).collect());
+
     println!("| Case | Group | Text (bytes) | Match (µs) | Per byte (ns) |");
     println!("| --- | --- | ---: | ---: | ---: |");
-    for case in cases() {
-        let pattern = Pattern::new(&case.pattern);
-        assert_eq!(
-            pattern.matches(&case.text),
-            case.expected,
-            "{}: {}",
-            case.group,
-            case.name
-        );
-
-        let nanos = median_call_ns(|| {
-            black_box(black_box(&pattern).matches(black_box(&case.text)));
-        });
-        let micros = nanos / 1e3;
+    for (case, timing) in cases.iter().zip(timings) {
+        let micros = timing.median / 1e3;
         #[expect(
             clippy::cast_precision_loss,
             reason = "benchmark text lengths are far below 2^52"
         )]
-        let per_byte = nanos / case.text.len() as f64;
+        let per_byte = timing.median / case.text.len() as f64;
         println!(
-            "| {} | {} | {} | {micros:.3} | {per_byte:.3} |",
+            "| `{}` | {} | {} | {micros:.3} {} | {per_byte:.3} |",
             case.name,
             case.group,
-            case.text.len()
+            case.text.len(),
+            timing.spread()
         );
     }
+    end_report();
 }

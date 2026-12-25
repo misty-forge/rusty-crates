@@ -38,6 +38,8 @@ The coverage workflow runs Ruff lint and formatting checks, Pylint's `redefined-
 
 Put a crate's benchmarks in `benchmarks/<name>/`, a private workspace member named `<name>-bench`, not in the crate itself. This keeps their dependencies out of the published crate and its minimum Rust version check. The package uses the development toolchain and declares no `rust-version`.
 
+Run `just bench <name>` to run all benchmarks of a crate, or `just bench <name> <benchmark>` to run one of them, as in `just bench wildtext comparison`.
+
 ## Performance gate
 
 The performance gate compares the number of instructions that a pull request executes with that of its base, and fails if any case grows by more than the threshold or becomes too slow to measure. The counts depend on the processor, so there is a check for x86-64 Linux, `perf-gate`, and one for aarch64 Linux, `perf-gate (aarch64)`. It measures only the crates that are enabled for it and that the pull request affects, through their code, workload, dependencies or toolchain. A comment on the pull request and the job summary list the counts of each case. Pull requests from forks get only the summary. If a slowdown is intended, explain it in the pull request and add the `perf-regression-accepted` label. The checks then report the slowdown without failing.
