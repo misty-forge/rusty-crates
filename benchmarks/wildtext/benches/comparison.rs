@@ -224,32 +224,29 @@ fn cells(timings: &[LibraryTimings; 4], timing: impl Fn(&LibraryTimings) -> Timi
     })
 }
 
+/// Prints a row for each scenario with the times that the libraries take for an operation.
+fn print_rows(
+    operation: &str,
+    scenarios: &[Scenario],
+    timings: &[[LibraryTimings; 4]],
+    timing: impl Fn(&LibraryTimings) -> Timing,
+) {
+    for (Scenario { name, .. }, timings) in scenarios.iter().zip(timings) {
+        let cells = cells(timings, &timing).join(" | ");
+        println!("| {operation}: {name} | {cells} |");
+    }
+}
+
 fn main() {
     let scenarios = scenarios();
     let timings = measure(&scenarios);
 
-    println!("Texts that match:\n");
-    println!("| Scenario | Crate | Build (ns) | Match (ns) |");
-    println!("| --- | --- | ---: | ---: |");
-    for (Scenario { name, .. }, timings) in scenarios.iter().zip(&timings) {
-        let build = cells(timings, |timings| timings.build);
-        let matching = cells(timings, |timings| timings.matching);
-        for ((timings, build), matching) in timings.iter().zip(build).zip(matching) {
-            println!(
-                "| {name} | {} | {build} | {matching} |",
-                label(timings.library)
-            );
-        }
-    }
-
-    println!("\nTexts that don't match:\n");
-    println!("| Scenario | Crate | Match (ns) |");
-    println!("| --- | --- | ---: |");
-    for (Scenario { name, .. }, timings) in scenarios.iter().zip(&timings) {
-        let other = cells(timings, |timings| timings.other);
-        for (timings, other) in timings.iter().zip(other) {
-            println!("| {name} | {} | {other} |", label(timings.library));
-        }
-    }
+    let libraries = timings[0].each_ref().map(|timings| label(timings.library));
+    println!("Times in nanoseconds:\n");
+    println!("| Scenario | {} |", libraries.join(" | "));
+    println!("| --- |{}", " ---: |".repeat(libraries.len()));
+    print_rows("Match", &scenarios, &timings, |timings| timings.matching);
+    print_rows("Reject", &scenarios, &timings, |timings| timings.other);
+    print_rows("Build", &scenarios, &timings, |timings| timings.build);
     end_report();
 }
