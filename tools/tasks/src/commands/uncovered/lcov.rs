@@ -11,17 +11,14 @@ pub(super) fn parse(
     resolve: impl Fn(&str) -> Option<PathBuf>,
 ) -> Result<Report, Box<dyn Error>> {
     let mut files = Report::new();
-    let mut source = None;
+    let mut hits: Option<&mut BTreeMap<u32, u64>> = None;
     for line in report.lines() {
         if let Some(path) = line.strip_prefix("SF:") {
-            source = resolve(path);
-            if let Some(source) = &source {
-                files.entry(source.clone()).or_default();
-            }
+            hits = resolve(path).map(|source| files.entry(source).or_default());
         } else if let Some(record) = line.strip_prefix("DA:") {
             let (line, count) =
                 parse_line(record).ok_or_else(|| format!("unexpected LCOV record {line:?}"))?;
-            if let Some(hits) = source.as_ref().and_then(|source| files.get_mut(source)) {
+            if let Some(hits) = &mut hits {
                 let hits = hits.entry(line).or_default();
                 *hits = count.max(*hits);
             }
