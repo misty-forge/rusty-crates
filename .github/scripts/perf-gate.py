@@ -12,7 +12,7 @@ times when given its name. It fails if the crate gives a wrong result.
 The working tree is compared with the commit where HEAD forked from the base revision. Both sides run the workloads of
 the working tree and are built with its toolchain. Each case runs once on each side under cachegrind, whose counts
 repeat closely. A case that can't be built or doesn't succeed on the base in time is reported as new. The check fails
-when any other case exceeds its base by more than the threshold.
+when any other case exceeds its base by more than the threshold, or takes too long to be measured.
 
 Only crates affected by the changes are measured. Valgrind runs on Linux, elsewhere the measurement runs in Docker.
 """
@@ -38,10 +38,10 @@ ROOT = Path(__file__).resolve().parents[2]
 WORKLOAD = re.compile(r"perf_gate(_\w+)?")
 # Has a Python version that runs this script without uv.
 IMAGE = "rust:1-trixie"
-# Seconds for a case to finish on the base without valgrind. Cases take a fraction of a second, and one that exceeds
-# this, as before a fix of a quadratic algorithm, would take too long under valgrind.
-BASE_TIMEOUT = 10
-# Where the container leaves the results, next to the base sources.
+# Seconds for a case to finish without valgrind. Cases take a fraction of a second, and one that exceeds this, as with a
+# quadratic algorithm, would take too long under valgrind.
+TIMEOUT = 10
+# Where the container leaves the results, next to the sources.
 ROWS = "rows.json"
 # Changes to these affect every measurement. The root manifest is compared separately.
 SHARED_INPUTS = (
@@ -66,20 +66,24 @@ class Crate:
 
 @dataclass(frozen=True)
 class Row:
-    """The instruction counts of a case, without one for the base if the case is new."""
+    """The instruction counts of a case, without one for a side where it couldn't be measured."""
 
     crate: str
     case: str
     base: int | None
-    head: int
+    head: int | None
 
     def change(self) -> str:
         """Return the change from the base in percent."""
+        if self.head is None:
+            return "too slow"
         return "new" if self.base is None else f"{self.head / self.base - 1:+.2%}"
 
     def exceeds(self, threshold: float) -> bool:
-        """Check whether the count grew by more than the threshold in percent."""
-        return self.base is not None and self.head > self.base * (1 + threshold / 100)
+        """Check whether the count grew by more than the threshold in percent, or beyond what can be measured."""
+        if self.base is None:
+            return False
+        return self.head is None or self.head > self.base * (1 + threshold / 100)
 
 
 # --- selection
@@ -88,6 +92,32 @@ class Row:
 def git(*args: str) -> str:
     """Return the output of a git command in the repository."""
     return subprocess.check_output(["git", *args], cwd=ROOT, encoding="utf-8")
+
+
+def extract(commit: str, target: Path) -> None:
+    """Write the files of a commit to a directory."""
+    with tempfile.TemporaryDirectory() as tmp:
+        archive = Path(tmp) / "base.tar"
+        git("archive", "--format=tar", f"--output={archive}", commit)
+        with tarfile.open(archive) as tar:
+            tar.extractall(target, filter="data")
+
+
+def snapshot(target: Path) -> None:
+    """Copy the working tree without ignored files, so that edits during the measurement don't affect it."""
+    for name in set(git("ls-files", "--cached", "--others", "--exclude-standard", "-z").split("\0")):
+        if name and (ROOT / name).is_file():
+            (target / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ROOT / name, target / name)
+
+
+def changed_files(base: Path, head: Path) -> list[str]:
+    """Return the paths of the files that differ between two directories."""
+    trees = [
+        {path.relative_to(root).as_posix(): path.read_bytes() for path in root.rglob("*") if path.is_file()}
+        for root in (base, head)
+    ]
+    return sorted(name for name in trees[0].keys() | trees[1].keys() if trees[0].get(name) != trees[1].get(name))
 
 
 def read_workspace(root: Path) -> tuple[list[Crate], dict[str, str]]:
@@ -140,20 +170,19 @@ def is_affected(crate: Crate, changed: Iterable[str], directories: dict[str, str
     return any(path.startswith((f"{crate.directory}/", *inputs)) for path in changed)
 
 
-def affected_crates(base: str) -> list[Crate]:
-    """Return the crates to measure for the difference between a commit and the working tree."""
-    crates, directories = read_workspace(ROOT)
-    changed = git("diff", "--name-only", "--no-renames", "-z", base).split("\0")
-    changed += git("ls-files", "--others", "--exclude-standard", "-z").split("\0")
+def affected_crates(base: Path, head: Path) -> list[Crate]:
+    """Return the crates to measure for the difference between two source trees."""
+    crates, directories = read_workspace(head)
+    changed = changed_files(base, head)
     manifests, locks = (
-        (tomllib.loads(git("show", f"{base}:{name}")), tomllib.loads((ROOT / name).read_text(encoding="utf-8")))
+        [tomllib.loads((root / name).read_text(encoding="utf-8")) for root in (base, head)]
         for name in ("Cargo.toml", "Cargo.lock")
     )
     if any(path.startswith(SHARED_INPUTS) for path in changed) or (
         without_members(manifests[0]) != without_members(manifests[1])
     ):
         return crates
-    return [crate for crate in crates if is_affected(crate, changed, directories, locks)]
+    return [crate for crate in crates if is_affected(crate, changed, directories, (locks[0], locks[1]))]
 
 
 # --- builds
@@ -161,16 +190,16 @@ def affected_crates(base: str) -> list[Crate]:
 
 def relax_path_requirements(manifest: str) -> str:
     """Let the path dependencies of a manifest have any version, as the base has older ones after a release."""
+    # Without a requirement, as "*" excludes pre-release versions.
     relaxed = re.sub(
         r"^.*\bpath\s*=.*$",
-        lambda line: re.sub(r'\bversion\s*=\s*"[^"]*"', 'version = "*"', line[0]),
+        lambda line: re.sub(r',\s*version\s*=\s*"[^"]*"|\bversion\s*=\s*"[^"]*"\s*,\s*', "", line[0]),
         manifest,
         flags=re.MULTILINE,
     )
-    dependencies = tomllib.loads(relaxed).get("dev-dependencies", {})
-    for name, dependency in dependencies.items():
+    for name, dependency in tomllib.loads(relaxed).get("dev-dependencies", {}).items():
         # Otherwise, the base build would fail after a release and all cases would pass as new.
-        if "path" in dependency and dependency.get("version", "*") != "*":
+        if "path" in dependency and "version" in dependency:
             msg = f"write the dependency on {name} as an inline table on one line"
             raise ValueError(msg)
     return relaxed
@@ -207,12 +236,15 @@ def build(source: Path, target: Path, crate: Crate, workload: str, *options: str
     raise RuntimeError(msg)
 
 
-def build_base(source: Path, target: Path, crate: Crate, workload: str) -> Path | None:
-    """Build a workload against the base, or return nothing if that doesn't work."""
+def build_base(source: Path, target: Path, crate: Crate, workload: str, *, changed: bool) -> Path | None:
+    """Build a workload against the base, or return nothing if a changed workload doesn't work there."""
     try:
-        # Everything is downloaded already, so a failure comes from the code and not from the network.
+        # Everything is downloaded already, so the network can't make this fail.
         return build(source, target, crate, workload, "--offline")
     except subprocess.CalledProcessError:
+        # The base builds with its own workload, so with the same one, something else is wrong.
+        if not changed:
+            raise
         print(f"{crate.name}: {workload} can't be built against the base, so its cases are new", flush=True)
         return None
 
@@ -220,8 +252,14 @@ def build_base(source: Path, target: Path, crate: Crate, workload: str) -> Path 
 # --- measurement
 
 
-def instructions(executable: Path, case: str) -> int:
-    """Return the number of instructions that a case executes."""
+def instructions(executable: Path, case: str) -> int | None:
+    """Return the number of instructions that a case executes, or nothing if it takes too long."""
+    try:
+        # Without valgrind first, which takes much longer.
+        subprocess.run([str(executable), case], check=True, timeout=TIMEOUT)
+    except subprocess.TimeoutExpired as error:
+        print(error, flush=True)
+        return None
     with tempfile.TemporaryDirectory() as tmp:
         log = Path(tmp) / "log"
         cmd = ["valgrind", "--tool=cachegrind", "--cache-sim=no", "--cachegrind-out-file=/dev/null"]
@@ -235,16 +273,17 @@ def instructions(executable: Path, case: str) -> int:
 
 
 def base_instructions(executable: Path | None, case: str) -> int | None:
-    """Return the number of instructions of a case on the base, or nothing if it doesn't succeed there in time."""
+    """Return the number of instructions of a case on the base, or nothing if it can't be measured there."""
     if executable is None:
         return None
     try:
-        # Without valgrind first, which would hide whether the case or valgrind itself fails, and takes much longer.
-        subprocess.run([str(executable), case], check=True, timeout=BASE_TIMEOUT)
-    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
-        print(f"skipped on the base: {error}", flush=True)
+        return instructions(executable, case)
+    except subprocess.CalledProcessError as error:
+        # The case itself exits with an error when the crate gives a wrong result. A signal has another cause.
+        if error.cmd[0] != str(executable) or error.returncode < 0:
+            raise
+        print(error, flush=True)
         return None
-    return instructions(executable, case)
 
 
 def measure(crates: list[Crate], head: Path, bases: Path) -> list[Row]:
@@ -259,10 +298,11 @@ def measure(crates: list[Crate], head: Path, bases: Path) -> list[Row]:
         for crate in crates:
             base = bases / crate.name
             subprocess.run(["cargo", "fetch", "--locked"], cwd=base, check=True)
+            changed = any(path.startswith(f"{crate.directory}/") for path in changed_files(base, head))
             install_workloads(crate, head, base)
             for workload in crate.workloads:
                 head_exe = build(head, Path(tmp) / "head", crate, workload, "--locked")
-                base_exe = build_base(base, Path(tmp) / "base", crate, workload)
+                base_exe = build_base(base, Path(tmp) / "base", crate, workload, changed=changed)
                 cases = subprocess.check_output([str(head_exe), "--list"], encoding="utf-8").splitlines()
                 if not cases:
                     msg = f"{workload} of {crate.package} has no cases"
@@ -276,24 +316,22 @@ def measure(crates: list[Crate], head: Path, bases: Path) -> list[Row]:
     return rows
 
 
-def extract(commit: str, target: Path) -> None:
-    """Write the files of a commit to a directory."""
-    with tempfile.TemporaryDirectory() as tmp:
-        archive = Path(tmp) / "base.tar"
-        git("archive", "--format=tar", f"--output={archive}", commit)
-        with tarfile.open(archive) as tar:
-            tar.extractall(target, filter="data")
+def measure_prepared(workdir: Path) -> list[Row]:
+    """Measure the crates that have a copy of the base in a prepared directory."""
+    head, bases = workdir / "head", workdir / "bases"
+    crates = [crate for crate in read_workspace(head)[0] if (bases / crate.name).is_dir()]
+    return measure(crates, head, bases)
 
 
-def measure_in_docker(bases: Path) -> list[Row]:
+def measure_in_docker(workdir: Path) -> list[Row]:
     """Run the measurement on prepared sources in a container."""
-    cmd = ["docker", "run", "--rm", "--init", "-v", f"{ROOT}:/src:ro", "-v", f"{bases}:/bases", "-w", "/src"]
+    # Only the downloaded crates are kept. An interrupted toolchain installation would break all later runs.
+    cmd = ["docker", "run", "--rm", "--init", "-v", f"{workdir}:/work", "-w", "/work/head"]
     cmd += ["-v", "rusty-crates-perf-gate-registry:/usr/local/cargo/registry"]
-    cmd += ["-v", "rusty-crates-perf-gate-rustup:/usr/local/rustup"]
     script = "apt-get update -qq >/dev/null && apt-get install -y -qq valgrind >/dev/null"
-    script += " && exec python3 .github/scripts/perf-gate.py --prepared=/bases"
+    script += " && exec python3 .github/scripts/perf-gate.py --prepared=/work"
     subprocess.run([*cmd, IMAGE, "bash", "-c", script], check=True)
-    return [Row(**row) for row in json.loads((bases / ROWS).read_text(encoding="utf-8"))]
+    return [Row(**row) for row in json.loads((workdir / ROWS).read_text(encoding="utf-8"))]
 
 
 # --- report
@@ -318,10 +356,10 @@ def render(rows: list[Row], base: str, threshold: float, *, report_only: bool) -
     lines += [f"Instructions compared with {base}:", ""]
     lines += ["| Crate | Case | Base | Head | Change | |", "| --- | --- | ---: | ---: | ---: | --- |"]
     for row in rows:
-        count = "" if row.base is None else f"{row.base:,}"
+        base_count, head_count = ("" if count is None else f"{count:,}" for count in (row.base, row.head))
         mark = "❌" if row.exceeds(threshold) else ""
         case = row.case.replace("|", r"\|")
-        lines.append(f"| {row.crate} | {case} | {count} | {row.head:,} | {row.change()} | {mark} |")
+        lines.append(f"| {row.crate} | {case} | {base_count} | {head_count} | {row.change()} | {mark} |")
     return "\n".join([*lines, ""])
 
 
@@ -342,7 +380,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--report-only", action="store_true", help="report cases over the threshold without failing")
     parser.add_argument("--markdown", type=Path, help="write the report to this file too")
     parser.add_argument("--list-affected", action="store_true", help="only print the names of the affected crates")
-    # The base sources for each affected crate, when running in the container.
+    # The directory with the sources of both sides, when running in the container.
     parser.add_argument("--prepared", type=Path, help=argparse.SUPPRESS)
     opts = parser.parse_args()
     if not math.isfinite(opts.threshold) or opts.threshold < 0:
@@ -354,27 +392,31 @@ def main() -> int:
     """Run the gate and return the exit status."""
     opts = parse_args()
     if opts.prepared:
-        crates = [crate for crate in read_workspace(ROOT)[0] if (opts.prepared / crate.name).is_dir()]
-        results = [asdict(row) for row in measure(crates, ROOT, opts.prepared)]
+        results = [asdict(row) for row in measure_prepared(opts.prepared)]
         (opts.prepared / ROWS).write_text(json.dumps(results), encoding="utf-8")
         return 0
 
-    base = git("merge-base", "HEAD", opts.base).strip()
-    crates = affected_crates(base)
-    if opts.list_affected:
-        print(*(crate.name for crate in crates), sep="\n")
-        return 0
-    if not crates:
-        return finish([], base, opts)
-    has_valgrind = shutil.which("valgrind") is not None
-    if not has_valgrind and (sys.platform == "linux" or not shutil.which("docker")):
-        sys.exit("Install valgrind on Linux, or Docker elsewhere.")
+    commit = git("merge-base", "HEAD", opts.base).strip()
     with tempfile.TemporaryDirectory(prefix="perf-gate-") as tmp:
-        bases = Path(tmp).resolve()
+        workdir = Path(tmp).resolve()
+        base, head = workdir / "base", workdir / "head"
+        extract(commit, base)
+        snapshot(head)
+        crates = affected_crates(base, head)
+        if opts.list_affected:
+            print(*(crate.name for crate in crates), sep="\n")
+            return 0
+        if not crates:
+            return finish([], commit, opts)
         for crate in crates:
-            extract(base, bases / crate.name)
-        rows = measure(crates, ROOT, bases) if has_valgrind else measure_in_docker(bases)
-    return finish(rows, base, opts)
+            shutil.copytree(base, workdir / "bases" / crate.name)
+        if shutil.which("valgrind"):
+            rows = measure_prepared(workdir)
+        elif sys.platform != "linux" and shutil.which("docker"):
+            rows = measure_in_docker(workdir)
+        else:
+            sys.exit("Install valgrind on Linux, or Docker elsewhere.")
+    return finish(rows, commit, opts)
 
 
 if __name__ == "__main__":
