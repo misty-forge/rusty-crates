@@ -15,11 +15,21 @@ name = "comparison"
 harness = false
 name = "edge_cases"
 
+[[bench]]
+harness = false
+name = "short_texts"
+
 [dev-dependencies]
 glob = "0.3.4"
 globset = "0.4.22"
 wildmatch = "2.7"
 wildtext = { path = "../../crates/wildtext", version = "0.1.2" }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+perf-event2 = "0.7.4"
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+libc = "0.2.192"
 
 [lints]
 workspace = true
