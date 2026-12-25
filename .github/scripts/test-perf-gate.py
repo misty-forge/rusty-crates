@@ -100,6 +100,7 @@ class ReportTest(unittest.TestCase):
         """Name the label for a failure, and tell when nothing was compared."""
         rows = [Row("one", "a|b", 1000, 1100), Row("one", "c", 1000, 500), Row("one", "d", None, 5)]
         text = GATE["render"](rows, "abc", {"one": 1.0}, report_only=False)
+        self.assertRegex(text, r"^## Performance gate on \w+\n")
         self.assertIn("1 of 3 cases exceed", text)
         self.assertIn("perf-regression-accepted", text)
         self.assertIn(r"| one | a\|b | 1,000 | 1,100 | +10.00% | 1% | ❌ |", text)

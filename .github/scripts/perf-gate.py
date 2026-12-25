@@ -22,6 +22,7 @@ import argparse
 import json
 import math
 import os
+import platform
 import re
 import shutil
 import signal
@@ -386,7 +387,7 @@ def measure_in_docker(workdir: Path) -> list[Row]:
 
 def render(rows: list[Row], base: str, thresholds: dict[str, float], *, report_only: bool) -> str:
     """Return the verdict by the threshold of each crate and the counts as markdown."""
-    lines = ["## Performance gate", ""]
+    lines = [f"## Performance gate on {platform.machine()}", ""]
     if not rows:
         return "\n".join([*lines, "✅ No measured crate is affected.", ""])
     failed = sum(row.exceeds(thresholds[row.crate]) for row in rows)
