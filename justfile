@@ -53,6 +53,10 @@ audit:
 coverage:
     @coverage
 
+# List uncovered lines changed in the working tree since its merge base with a commit or branch.
+uncovered base="origin/main":
+    @uncovered
+
 # Check a package for breaking API changes against its published version.
 semver package:
     @semver
