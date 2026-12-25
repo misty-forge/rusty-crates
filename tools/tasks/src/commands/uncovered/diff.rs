@@ -7,8 +7,28 @@ pub(super) type ChangedLines = BTreeMap<String, Vec<RangeInclusive<u32>>>;
 
 /// Returns the lines that differ from the merge base of `base` and `HEAD`, including untracked files.
 pub(super) fn changed_lines(base: &str) -> Result<ChangedLines, Box<dyn Error>> {
+    let diff = git(&diff_args(base))?;
+    let mut changed = parse(&diff)?;
+    let untracked = git(&[
+        "ls-files",
+        "--others",
+        "--exclude-standard",
+        "-z",
+        "--",
+        "*.rs",
+    ])?;
+    for path in untracked.split_terminator('\0') {
+        changed
+            .entry(path.to_owned())
+            .or_default()
+            .push(1..=u32::MAX);
+    }
+    Ok(changed)
+}
+
+fn diff_args(base: &str) -> Vec<&str> {
     // The options override user configuration that would change the format.
-    let diff = git(&[
+    vec![
         "-c",
         "core.quotePath=false",
         "diff",
@@ -26,23 +46,7 @@ pub(super) fn changed_lines(base: &str) -> Result<ChangedLines, Box<dyn Error>> 
         base,
         "--",
         "*.rs",
-    ])?;
-    let mut changed = parse(&diff)?;
-    let untracked = git(&[
-        "ls-files",
-        "--others",
-        "--exclude-standard",
-        "-z",
-        "--",
-        "*.rs",
-    ])?;
-    for path in untracked.split_terminator('\0') {
-        changed
-            .entry(path.to_owned())
-            .or_default()
-            .push(1..=u32::MAX);
-    }
-    Ok(changed)
+    ]
 }
 
 fn git(args: &[&str]) -> Result<String, Box<dyn Error>> {
@@ -117,68 +121,4 @@ fn parse_range(range: &str) -> Option<(u32, u32)> {
 }
 
 #[cfg(test)]
-#[expect(
-    clippy::single_range_in_vec_init,
-    reason = "a file can have a single changed range"
-)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn collects_added_ranges_by_file() {
-        let diff = "\
---- a/src/a.rs
-+++ b/src/a.rs
-@@ -1 +1,2 @@ fn a() {
--old
-+new
-+new
-@@ -7,2 +8,0 @@
--old
--old
-@@ -20,0 +20 @@
-+new
-\\ No newline at end of file
---- /dev/null
-+++ b/src/with space.rs\t
-@@ -0,0 +1,3 @@
-+new
-+new
-+new
-";
-        assert_eq!(
-            parse(diff).unwrap(),
-            ChangedLines::from([
-                ("src/a.rs".to_owned(), vec![1..=2, 20..=20]),
-                ("src/with space.rs".to_owned(), vec![1..=3]),
-            ])
-        );
-    }
-
-    #[test]
-    fn ignores_source_lines_that_look_like_headers() {
-        let diff = "\
-+++ b/src/a.rs
-@@ -1 +1 @@
---- a/src/b.rs
-+++ b/src/b.rs
-@@ -5,0 +6 @@
-+new
-";
-        assert_eq!(
-            parse(diff).unwrap(),
-            ChangedLines::from([("src/a.rs".to_owned(), vec![1..=1, 6..=6])])
-        );
-    }
-
-    #[test]
-    fn rejects_unsupported_input() {
-        for diff in [
-            "+++ \"b/src/\\\"a.rs\"\n",
-            "+++ b/src/a.rs\n@@ -1 @@\n",
-            "+++ b/src/a.rs\n@@ -1 +1 @@\n-old\n",
-        ] {
-            assert!(parse(diff).is_err(), "{diff}");
-        }
-    }
-}
+mod tests;
