@@ -1,0 +1,289 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = []
+# ///
+"""Check how the performance gate selects crates, prepares the base and judges the counts."""
+
+import os
+import re
+import runpy
+import subprocess
+import sys
+import tempfile
+import tomllib
+import unittest
+from pathlib import Path
+from typing import Any, override
+
+SCRIPT = Path(__file__).with_name("perf-gate.py")
+GATE = runpy.run_path(str(SCRIPT))
+Row = GATE["Row"]
+CRATE = GATE["Crate"]("one", "one-bench", "benchmarks/one", ("perf_gate",))
+DIRECTORIES = {"one": "crates/one", "one-bench": "benchmarks/one", "two": "crates/two", "sibling": "crates/sibling"}
+
+
+def lock(memchr: str = "2.8.0", unrelated: str = "1.0.0") -> dict[str, Any]:
+    """Return a lockfile where the workload depends on a crate, its sibling and memchr."""
+    registry = "registry+https://example.com"
+    return {
+        "package": [
+            {"name": "one-bench", "version": "0.1.0", "dependencies": ["one"]},
+            {"name": "one", "version": "0.1.0", "dependencies": [f"memchr {memchr}", "sibling"]},
+            {"name": "sibling", "version": "0.1.0", "dependencies": ["one"]},
+            {"name": "two", "version": "0.1.0", "dependencies": ["memchr 1.0.0", "unrelated"]},
+            {"name": "memchr", "version": "1.0.0", "source": registry},
+            {"name": "memchr", "version": memchr, "source": registry},
+            {"name": "unrelated", "version": unrelated, "source": registry},
+        ]
+    }
+
+
+class SelectionTest(unittest.TestCase):
+    """Select a crate only when its measurement can change."""
+
+    def affected(self, *changed: str, head: dict[str, Any] | None = None) -> bool:
+        """Check whether the crate is affected by changed files and a changed lockfile."""
+        return bool(GATE["is_affected"](CRATE, changed, DIRECTORIES, (lock(), head or lock())))
+
+    def test_files(self) -> None:
+        """Follow the crate, its workload and its workspace dependencies."""
+        self.assertTrue(self.affected("crates/one/src/lib.rs"))
+        self.assertTrue(self.affected("crates/sibling/src/lib.rs"))
+        self.assertTrue(self.affected("benchmarks/one/benches/perf_gate.rs"))
+        self.assertFalse(self.affected("crates/two/src/lib.rs", "crates/one-more/src/lib.rs", "README.md", ""))
+
+    def test_locked_dependencies(self) -> None:
+        """Follow only the dependencies of the workload in the lockfile."""
+        self.assertTrue(self.affected(head=lock(memchr="2.9.0")))
+        self.assertFalse(self.affected(head=lock(unrelated="1.1.0")))
+
+    def test_new_member_does_not_change_the_root_manifest(self) -> None:
+        """Ignore the member list but not the build profiles."""
+        strip = GATE["without_members"]
+        base = {"workspace": {"members": ["a"], "resolver": "3"}}
+        self.assertEqual(strip(base), strip({"workspace": {"members": ["a", "b"], "resolver": "3"}}))
+        self.assertNotEqual(strip(base), strip({**base, "profile": {"bench": {"lto": True}}}))
+
+
+class BaseTest(unittest.TestCase):
+    """Make the manifests of the base accept the workload of the head."""
+
+    def test_relaxes_only_path_requirements(self) -> None:
+        """Accept an older version of the crate itself."""
+        manifest = '[dev-dependencies]\nglob = { version = "0.3" }\none = { path = "../one", version = "0.2.0" }\n'
+        dependencies = tomllib.loads(GATE["relax_path_requirements"](manifest))["dev-dependencies"]
+        self.assertEqual(dependencies, {"glob": {"version": "0.3"}, "one": {"path": "../one"}})
+
+    def test_rejects_a_path_requirement_it_cannot_relax(self) -> None:
+        """Fail instead of reporting every case as new."""
+        with self.assertRaises(ValueError):
+            GATE["relax_path_requirements"]('[dev-dependencies.one]\npath = "../one"\nversion = "0.2.0"\n')
+
+    def test_adds_a_missing_member_once(self) -> None:
+        """Register a workload that the base doesn't have."""
+        manifest = GATE["add_member"]('[workspace]\nmembers = [\n  "crates/one",\n]\n', "benchmarks/one")
+        self.assertEqual(tomllib.loads(manifest)["workspace"]["members"], ["benchmarks/one", "crates/one"])
+        self.assertEqual(GATE["add_member"](manifest, "benchmarks/one"), manifest)
+
+
+class ReportTest(unittest.TestCase):
+    """Judge each case on its own."""
+
+    def test_threshold(self) -> None:
+        """Fail only above the threshold, and never for a new case."""
+        self.assertFalse(Row("one", "a", 1000, 1010).exceeds(1.0))
+        self.assertTrue(Row("one", "a", 1000, 1011).exceeds(1.0))
+        self.assertFalse(Row("one", "a", None, 1011).exceeds(1.0))
+
+    def test_report(self) -> None:
+        """Name the label for a failure, and tell when nothing was compared."""
+        rows = [Row("one", "a|b", 1000, 1100), Row("one", "c", 1000, 500), Row("one", "d", None, 5)]
+        text = GATE["render"](rows, "abc", 1.0, report_only=False)
+        self.assertIn("1 of 3 cases exceed", text)
+        self.assertIn("perf-regression-accepted", text)
+        self.assertIn(r"| one | a\|b | 1,000 | 1,100 | +10.00% | ❌ |", text)
+        self.assertIn("| one | d |  | 5 | new |  |", text)
+        self.assertIn("Reported only", GATE["render"](rows, "abc", 1.0, report_only=True))
+        self.assertNotIn("✅", GATE["render"](rows[2:], "abc", 1.0, report_only=False))
+
+
+# Stand-ins for the tools, where a crate and its workload are shell code that prints an instruction count.
+TOOLS = {
+    "cargo": """
+case $1 in
+metadata) if grep -q UNRESOLVED crates/one/src/lib.rs; then exit 101; fi ;;
+fetch) if [ -n "$EDIT" ]; then echo 'COUNT=5000' >> "$EDIT"; fi ;;
+bench)
+    if grep -q KILLED crates/one/src/lib.rs; then exit 101; fi
+    if grep -q 'FULL DISK' crates/one/src/lib.rs; then
+        echo '{"reason": "compiler-message", "message": {"level": "error", "spans": [], "rendered": "full"}}'
+        exit 101
+    fi
+    if grep -q BROKEN crates/one/src/lib.rs; then
+        echo '{"reason": "compiler-message", "message": {"level": "error", "spans": [{}], "rendered": "broken"}}'
+        exit 101
+    fi
+    exe="$CARGO_TARGET_DIR/perf_gate"
+    mkdir -p "$CARGO_TARGET_DIR"
+    cat crates/one/src/lib.rs benchmarks/one/benches/perf_gate.rs > "$exe"
+    chmod +x "$exe"
+    echo '{"executable": "'"$exe"'", "target": {"name": "perf_gate"}}' ;;
+esac
+""",
+    "rustup": "echo test-toolchain",
+    "valgrind": """
+for arg; do case $arg in --log-file=*) log=${arg#*=} ;; esac; done
+while [ "${1#--}" != "$1" ]; do shift; done
+echo "I refs: $("$@")" > "$log"
+""",
+}
+FILES = {
+    "Cargo.toml": '[workspace]\nmembers = ["benchmarks/one", "crates/one"]\n',
+    "Cargo.lock": """
+[[package]]
+name = "one"
+version = "0.1.0"
+
+[[package]]
+name = "one-bench"
+version = "0.1.0"
+dependencies = ["one"]
+""",
+    "crates/one/Cargo.toml": '[package]\nname = "one"\n',
+    "crates/one/src/lib.rs": "#!/bin/sh\nCOUNT=1000\n",
+    "benchmarks/one/Cargo.toml": '[package]\nname = "one-bench"\n[[bench]]\nname = "perf_gate"\n',
+    "benchmarks/one/benches/perf_gate.rs": 'if [ "$1" = --list ]; then echo case; else eval "$RUN"; echo $COUNT; fi\n',
+}
+
+
+class GateTest(unittest.TestCase):
+    """Run the whole gate in a small repository, with stand-ins for Cargo and Valgrind."""
+
+    @override
+    def setUp(self) -> None:
+        """Commit the base."""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.repo = Path(tmp.name) / "repo"
+        self.tools = Path(tmp.name) / "bin"
+        self.tools.mkdir()
+        for name, code in TOOLS.items():
+            (self.tools / name).write_text(f"#!/bin/sh\nset -e\n{code}", encoding="utf-8")
+            (self.tools / name).chmod(0o755)
+        script = re.sub(r"TIMEOUT = \d+", "TIMEOUT = 1", SCRIPT.read_text(encoding="utf-8"))
+        for name, text in {**FILES, ".github/scripts/perf-gate.py": script}.items():
+            self.write(name, text)
+        self.git("init", "-q")
+
+    def write(self, name: str, text: str) -> None:
+        """Write a file of the repository."""
+        path = self.repo / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    def git(self, *args: str) -> None:
+        """Run git in the repository, whatever the configuration of the user."""
+        config = ["-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"]
+        subprocess.run(["git", *config, *args], cwd=self.repo, check=True)
+
+    def compare(
+        self, base: str, head: str, *options: str, edit: str = "", workload: str = ""
+    ) -> subprocess.CompletedProcess[str]:
+        """Compare two versions of the crate, given as shell code that follows its default count."""
+        source = "crates/one/src/lib.rs"
+        self.write(source, FILES[source] + base)
+        self.git("add", ".")
+        self.git("commit", "-qm", "base")
+        self.write(source, FILES[source] + head)
+        if workload:
+            path = "benchmarks/one/benches/perf_gate.rs"
+            self.write(path, FILES[path] + workload)
+        search = f"{self.tools}{os.pathsep}{os.environ['PATH']}"
+        env = {**os.environ, "PATH": search, "EDIT": str(self.repo / edit) if edit else ""}
+        script = self.repo / ".github/scripts/perf-gate.py"
+        return subprocess.run(
+            [sys.executable, str(script), "--base=HEAD", *options],
+            env=env,
+            capture_output=True,
+            encoding="utf-8",
+            check=False,
+        )
+
+    def test_exit_status(self) -> None:
+        """Fail for a slowdown unless it is only reported."""
+        slower = self.compare("", "COUNT=1100\n")
+        self.assertEqual(slower.returncode, 1, slower.stderr)
+        self.assertIn("| one | case | 1,000 | 1,100 | +10.00% | ❌ |", slower.stdout)
+
+    def test_exit_status_of_a_report(self) -> None:
+        """Pass with the same slowdown when it is only reported."""
+        reported = self.compare("", "COUNT=1100\n", "--report-only")
+        self.assertEqual(reported.returncode, 0, reported.stderr)
+        self.assertIn("+10.00%", reported.stdout)
+
+    def test_exit_status_without_a_slowdown(self) -> None:
+        """Pass within the threshold."""
+        self.assertEqual(self.compare("", "COUNT=1010\n").returncode, 0)
+
+    def test_unaffected(self) -> None:
+        """Measure nothing without a change."""
+        result = self.compare("", "")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("No measured crate is affected", result.stdout)
+
+    def test_too_slow_head_fails_with_a_report(self) -> None:
+        """Report a case that takes too long instead of waiting for it."""
+        result = self.compare("", "RUN='sleep 3'\n")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("| one | case | 1,000 |  | too slow | ❌ |", result.stdout)
+
+    def assert_new(self, base: str) -> None:
+        """Check that the case is reported as new against a version of the crate."""
+        result = self.compare(base, "")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("| one | case |  | 1,000 | new |  |", result.stdout)
+
+    def assert_stops(self, base: str) -> None:
+        """Check that the gate gives no verdict against a version of the crate, even with a changed workload."""
+        result = self.compare(base, "", workload="# changed\n")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("## Performance gate", result.stdout)
+
+    def test_wrong_result_on_the_base_is_new(self) -> None:
+        """Compare nothing for a case that the base fails."""
+        self.assert_new("RUN='exit 101'\n")
+
+    def test_crash_on_the_base_is_new(self) -> None:
+        """Let a fix of a crash, such as a stack overflow, add a case for it."""
+        self.assert_new("RUN='kill -ABRT $$'\n")
+
+    def test_base_that_does_not_compile_is_new(self) -> None:
+        """Let a change repair the base, even with the same workload."""
+        self.assert_new("# BROKEN\n")
+
+    def test_base_that_does_not_resolve_is_new(self) -> None:
+        """Let a change add a crate or a feature together with its workload."""
+        self.assert_new("# UNRESOLVED\n")
+
+    def test_killed_base_is_an_error(self) -> None:
+        """Don't pass a case as new when the system stops it on the base."""
+        self.assert_stops("RUN='kill -9 $$'\n")
+
+    def test_killed_compiler_is_an_error(self) -> None:
+        """Don't pass cases as new when the compiler doesn't get to judge the base."""
+        self.assert_stops("# KILLED\n")
+
+    def test_full_disk_is_an_error(self) -> None:
+        """Don't pass cases as new when an error of the compiler isn't about the code."""
+        self.assert_stops("# FULL DISK\n")
+
+    def test_edits_during_the_run_are_ignored(self) -> None:
+        """Measure the sources as they were at the start."""
+        result = self.compare("", "COUNT=1001\n", edit="crates/one/src/lib.rs")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("| 1,000 | 1,001 |", result.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()
