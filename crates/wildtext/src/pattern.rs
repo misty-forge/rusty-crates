@@ -92,10 +92,31 @@ impl Pattern {
     /// assert!(!pattern.matches("no match here"));
     /// ```
     pub fn matches(&self, text: &str) -> bool {
-        let Some(last_star) = self.last_star else {
-            return match_fixed(&self.segments, text) == Some("");
-        };
-        let head = &self.segments[..last_star];
+        // Most texts are decided before the first star, so that part stays inline.
+        let mut segments = self.segments.as_slice();
+        let mut text = text;
+        while let Some((segment, rest)) = segments.split_first() {
+            let Some(skipped) = skip_chars(text, segment.wild.min) else {
+                return false;
+            };
+            if segment.wild.many {
+                // Only the last segment can have no text, so the star matches all the rest.
+                return segment.text.is_empty() || self.match_from_star(segments, text);
+            }
+            let Some(suffix) = strip_text(skipped, &segment.text) else {
+                return false;
+            };
+            text = suffix;
+            segments = rest;
+        }
+        text.is_empty()
+    }
+
+    /// Matches the segments from the first star to the end against the whole text.
+    fn match_from_star(&self, segments: &[Segment], text: &str) -> bool {
+        let first_star = self.segments.len() - segments.len();
+        let last_star = self.last_star.unwrap_or(first_star);
+        let head = &self.segments[first_star..last_star];
         let star = &self.segments[last_star];
         let tail = &self.segments[last_star + 1..];
 
@@ -106,9 +127,14 @@ impl Pattern {
             return false;
         };
 
+        // Nothing follows the last star, so it matches the rest of the text.
+        let Some(last) = self.tail_width.checked_sub(1) else {
+            return true;
+        };
+
         // The text after the last star contains no stars, so it matches a fixed number
         // of characters and can only match at the end of the text.
-        let Some(start) = last_chars_start(text, self.tail_width) else {
+        let Some((start, _)) = text.char_indices().nth_back(last) else {
             return false;
         };
         text[start..]
@@ -158,27 +184,29 @@ fn match_head<'text>(segments: &[Segment], mut text: &'text str) -> Option<&'tex
 /// Matches segments without stars at the start of the text and returns the text after them.
 fn match_fixed<'text>(segments: &[Segment], mut text: &'text str) -> Option<&'text str> {
     for segment in segments {
-        text = skip_chars(text, segment.wild.min)?;
-        text = text.strip_prefix(segment.text.as_str())?;
+        text = strip_text(skip_chars(text, segment.wild.min)?, &segment.text)?;
     }
     Some(text)
 }
 
+/// Returns the text after the literal at its start.
+#[inline]
+fn strip_text<'text>(text: &'text str, literal: &str) -> Option<&'text str> {
+    // Nothing to compare, so skip the call to `memcmp`.
+    if literal.is_empty() {
+        return Some(text);
+    }
+    text.strip_prefix(literal)
+}
+
 /// Skips `count` characters at the start of the text.
+#[inline]
 fn skip_chars(mut text: &str, count: usize) -> Option<&str> {
     for _ in 0..count {
         let &b = text.as_bytes().first()?;
         text = &text[utf8_char_width(b)..];
     }
     Some(text)
-}
-
-/// Returns the byte offset of the last `count` characters of the text.
-fn last_chars_start(text: &str, count: usize) -> Option<usize> {
-    match count.checked_sub(1) {
-        None => Some(text.len()),
-        Some(n) => text.char_indices().nth_back(n).map(|(i, _)| i),
-    }
 }
 
 struct StarMatch<'pattern, 'text> {
