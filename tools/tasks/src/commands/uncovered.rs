@@ -32,6 +32,10 @@ fn analyze(
         ));
     }
     let report = measure()?;
+    // An edit during the run can shift lines, so the report wouldn't match the changes.
+    if changed_lines()? != changed {
+        return Err("Rust files changed during the coverage run, so run the recipe again".into());
+    }
     Ok(summary(&changed, &report, base))
 }
 
@@ -51,6 +55,8 @@ fn coverage_command() -> Command {
     let mut command = coverage::new();
     // A compiler cache can replace the workspace path in the report. An empty value disables a configured wrapper.
     command.env("RUSTC_WRAPPER", "");
+    // The report has no records for code behind disabled features.
+    command.arg("--all-features");
     command
 }
 
@@ -73,9 +79,8 @@ fn summary(changed: &ChangedLines, report: &Report, base: &str) -> String {
     }
     let mut summary = if !uncovered.is_empty() {
         format!("Uncovered lines changed since the merge base with {base}:\n{uncovered}")
-    } else if unmeasured.is_empty() {
-        format!("Every line changed since the merge base with {base} is covered.\n")
     } else {
+        // The report has no records for lines without code or for other platforms' code.
         format!("Every measured line changed since the merge base with {base} is covered.\n")
     };
     if !unmeasured.is_empty() {

@@ -62,3 +62,27 @@ fn rejects_unsupported_input() {
         assert!(parse(diff).is_err(), "{diff}");
     }
 }
+
+#[test]
+fn accepts_files_replaced_by_symlinks() {
+    let diff = "\
+--- a/src/a.rs
++++ /dev/null
+@@ -1 +0,0 @@
+-old
+--- /dev/null
++++ b/src/a.rs
+@@ -0,0 +1 @@
++b.rs
+\\ No newline at end of file
+";
+    assert_eq!(
+        parse(diff).unwrap(),
+        ChangedLines::from([("src/a.rs".to_owned(), vec![1..=1])])
+    );
+}
+
+#[test]
+fn asks_git_to_compare_binary_looking_sources() {
+    assert!(diff_args("main").contains(&"--text"));
+}

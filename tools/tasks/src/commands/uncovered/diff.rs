@@ -36,10 +36,10 @@ fn diff_args(base: &str) -> Vec<&str> {
         "--unified=0",
         "--inter-hunk-context=0",
         "--find-renames",
-        "--diff-filter=d",
         "--no-color",
         "--no-ext-diff",
         "--no-textconv",
+        "--text",
         "--no-relative",
         "--src-prefix=a/",
         "--dst-prefix=b/",
@@ -74,7 +74,7 @@ fn parse(diff: &str) -> Result<ChangedLines, Box<dyn Error>> {
     let mut lines = diff.lines();
     while let Some(line) = lines.next() {
         if let Some(target) = line.strip_prefix("+++ ") {
-            path = Some(target_path(target)?);
+            path = target_path(target)?;
         } else if line.starts_with("@@ ") {
             let (removed, added) =
                 parse_hunk(line).ok_or_else(|| format!("unexpected hunk header {line:?}"))?;
@@ -97,14 +97,17 @@ fn parse(diff: &str) -> Result<ChangedLines, Box<dyn Error>> {
     Ok(changed)
 }
 
-/// Returns the path of a changed file.
-fn target_path(target: &str) -> Result<String, Box<dyn Error>> {
+/// Returns the path of a changed file, or `None` for a deleted one.
+fn target_path(target: &str) -> Result<Option<String>, Box<dyn Error>> {
     // Git ends a path that has spaces with a tab.
     let target = target.strip_suffix('\t').unwrap_or(target);
+    if target == "/dev/null" {
+        return Ok(None);
+    }
     let path = target
         .strip_prefix("b/")
         .ok_or_else(|| format!("unsupported path {target} in the diff"))?;
-    Ok(path.to_owned())
+    Ok(Some(path.to_owned()))
 }
 
 /// Returns the start and length of the removed and added ranges.
