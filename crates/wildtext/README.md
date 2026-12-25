@@ -64,5 +64,14 @@ matching the text after the last star:
 cargo bench --locked -p wildtext-bench --bench edge_cases
 ```
 
+The `short_texts` benchmark measures `wildtext` alone on simple patterns such as
+`_*` and `*id` against texts of 4 to 16 bytes, such as field names. It reports
+instructions as well as time on Apple silicon, and on Linux where the
+performance counters are available:
+
+```sh
+cargo bench --locked -p wildtext-bench --bench short_texts
+```
+
 [package-img]: https://img.shields.io/crates/v/wildtext.svg
 [package-url]: https://crates.io/crates/wildtext
