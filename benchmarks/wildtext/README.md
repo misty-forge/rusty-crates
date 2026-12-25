@@ -9,7 +9,7 @@ Compares `wildtext` with `glob`, `globset` and `wildmatch` on building a pattern
 and on matching with it, separately for texts that match and texts that don't. The
 best result in each scenario is in bold. The tables in the
 [crate's README](../../crates/wildtext/README.md#benchmarks) come from this
-benchmark, with the version of each crate added.
+benchmark, with crate versions and thousands separators added.
 
 ```sh
 cargo bench --locked -p wildtext-bench --bench comparison
