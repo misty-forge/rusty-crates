@@ -39,6 +39,16 @@ fn scenarios() -> Vec<Scenario> {
             ],
         ),
         Scenario::new(
+            "Trailing star",
+            "_*",
+            [
+                ("_pid".into(), true),
+                ("logger".into(), false),
+                ("_SYSTEMD_UNIT".into(), true),
+                ("request-id".into(), false),
+            ],
+        ),
+        Scenario::new(
             "Multiple stars",
             "*prod*worker*error*",
             [
