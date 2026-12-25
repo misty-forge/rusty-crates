@@ -27,6 +27,7 @@ jobs:
           enable-cache: false
       - run: uv run --script .github/scripts/lint-python.py
       - run: uv run --script .github/scripts/test-split-coverage.py
+      - run: uv run --script .github/scripts/test-perf-gate.py
       - run: bash .github/scripts/test-publish-coverage-badges.sh
       - run: just coverage
       - id: split

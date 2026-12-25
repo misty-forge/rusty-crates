@@ -6,6 +6,7 @@ pub(crate) mod features;
 pub(crate) mod fmt;
 pub(crate) mod lint;
 pub(crate) mod new;
+pub(crate) mod perf_gate;
 pub(crate) mod publish;
 pub(crate) mod semver;
 pub(crate) mod test;

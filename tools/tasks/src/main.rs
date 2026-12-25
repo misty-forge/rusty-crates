@@ -9,13 +9,19 @@ use std::{env, error::Error, path::Path};
 
 use cargo::tools::{CargoTool, ensure_llvm_tools};
 use command::{CommandExt, run_all};
-use commands::{audit, catalog, coverage, doc, features, fmt, lint, new, publish, semver, test};
+use commands::{
+    audit, catalog, coverage, doc, features, fmt, lint, new, perf_gate, publish, semver, test,
+};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut args = env::args().skip(1);
     let task = args.next().ok_or("expected a recipe command")?;
     // Just passes the recipe name before its positional arguments.
-    let package = args.nth(1);
+    args.next();
+    if task == "perf-gate" {
+        return perf_gate::new(args).run();
+    }
+    let package = args.next();
     match task.as_str() {
         "setup" => {
             CargoTool::install_all()?;

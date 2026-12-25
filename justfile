@@ -57,6 +57,10 @@ coverage:
 semver package:
     @semver
 
+# Compare the instruction counts of the affected crates with those of the base (needs uv, and Docker outside Linux).
+perf-gate *options:
+    @perf-gate
+
 # Run the checks, feature matrix, documentation build, and dependency audit.
 ci: check features doc audit
 

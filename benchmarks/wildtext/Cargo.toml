@@ -17,6 +17,10 @@ name = "edge_cases"
 
 [[bench]]
 harness = false
+name = "perf_gate"
+
+[[bench]]
+harness = false
 name = "short_texts"
 
 [dev-dependencies]
