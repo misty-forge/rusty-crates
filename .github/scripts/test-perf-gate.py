@@ -112,9 +112,18 @@ class ReportTest(unittest.TestCase):
 TOOLS = {
     "cargo": """
 case $1 in
+metadata) if grep -q UNRESOLVED crates/one/src/lib.rs; then exit 101; fi ;;
 fetch) if [ -n "$EDIT" ]; then echo 'COUNT=5000' >> "$EDIT"; fi ;;
 bench)
-    if grep -q BROKEN crates/one/src/lib.rs; then exit 101; fi
+    if grep -q KILLED crates/one/src/lib.rs; then exit 101; fi
+    if grep -q 'FULL DISK' crates/one/src/lib.rs; then
+        echo '{"reason": "compiler-message", "message": {"level": "error", "spans": [], "rendered": "full"}}'
+        exit 101
+    fi
+    if grep -q BROKEN crates/one/src/lib.rs; then
+        echo '{"reason": "compiler-message", "message": {"level": "error", "spans": [{}], "rendered": "broken"}}'
+        exit 101
+    fi
     exe="$CARGO_TARGET_DIR/perf_gate"
     mkdir -p "$CARGO_TARGET_DIR"
     cat crates/one/src/lib.rs benchmarks/one/benches/perf_gate.rs > "$exe"
@@ -178,15 +187,20 @@ class GateTest(unittest.TestCase):
         config = ["-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"]
         subprocess.run(["git", *config, *args], cwd=self.repo, check=True)
 
-    def compare(self, base: str, head: str, *options: str, edit: str = "") -> subprocess.CompletedProcess[str]:
+    def compare(
+        self, base: str, head: str, *options: str, edit: str = "", workload: str = ""
+    ) -> subprocess.CompletedProcess[str]:
         """Compare two versions of the crate, given as shell code that follows its default count."""
         source = "crates/one/src/lib.rs"
         self.write(source, FILES[source] + base)
         self.git("add", ".")
         self.git("commit", "-qm", "base")
         self.write(source, FILES[source] + head)
-        path = f"{self.tools}{os.pathsep}{os.environ['PATH']}"
-        env = {**os.environ, "PATH": path, "EDIT": str(self.repo / edit) if edit else ""}
+        if workload:
+            path = "benchmarks/one/benches/perf_gate.rs"
+            self.write(path, FILES[path] + workload)
+        search = f"{self.tools}{os.pathsep}{os.environ['PATH']}"
+        env = {**os.environ, "PATH": search, "EDIT": str(self.repo / edit) if edit else ""}
         script = self.repo / ".github/scripts/perf-gate.py"
         return subprocess.run(
             [sys.executable, str(script), "--base=HEAD", *options],
@@ -224,23 +238,45 @@ class GateTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("| one | case | 1,000 |  | too slow | ❌ |", result.stdout)
 
-    def test_wrong_result_on_the_base_is_new(self) -> None:
-        """Compare nothing for a case that the base fails."""
-        result = self.compare("RUN='exit 101'\n", "")
+    def assert_new(self, base: str) -> None:
+        """Check that the case is reported as new against a version of the crate."""
+        result = self.compare(base, "")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("| one | case |  | 1,000 | new |  |", result.stdout)
 
-    def test_killed_base_is_an_error(self) -> None:
-        """Don't pass a case as new when something else stops it on the base."""
-        result = self.compare("RUN='kill -9 $$'\n", "")
+    def assert_stops(self, base: str) -> None:
+        """Check that the gate gives no verdict against a version of the crate, even with a changed workload."""
+        result = self.compare(base, "", workload="# changed\n")
         self.assertNotEqual(result.returncode, 0)
         self.assertNotIn("## Performance gate", result.stdout)
 
-    def test_failed_base_build_of_the_same_workload_is_an_error(self) -> None:
-        """Don't pass cases as new when the base has the same workload but doesn't build."""
-        result = self.compare("# BROKEN\n", "")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertNotIn("## Performance gate", result.stdout)
+    def test_wrong_result_on_the_base_is_new(self) -> None:
+        """Compare nothing for a case that the base fails."""
+        self.assert_new("RUN='exit 101'\n")
+
+    def test_crash_on_the_base_is_new(self) -> None:
+        """Let a fix of a crash, such as a stack overflow, add a case for it."""
+        self.assert_new("RUN='kill -ABRT $$'\n")
+
+    def test_base_that_does_not_compile_is_new(self) -> None:
+        """Let a change repair the base, even with the same workload."""
+        self.assert_new("# BROKEN\n")
+
+    def test_base_that_does_not_resolve_is_new(self) -> None:
+        """Let a change add a crate or a feature together with its workload."""
+        self.assert_new("# UNRESOLVED\n")
+
+    def test_killed_base_is_an_error(self) -> None:
+        """Don't pass a case as new when the system stops it on the base."""
+        self.assert_stops("RUN='kill -9 $$'\n")
+
+    def test_killed_compiler_is_an_error(self) -> None:
+        """Don't pass cases as new when the compiler doesn't get to judge the base."""
+        self.assert_stops("# KILLED\n")
+
+    def test_full_disk_is_an_error(self) -> None:
+        """Don't pass cases as new when an error of the compiler isn't about the code."""
+        self.assert_stops("# FULL DISK\n")
 
     def test_edits_during_the_run_are_ignored(self) -> None:
         """Measure the sources as they were at the start."""

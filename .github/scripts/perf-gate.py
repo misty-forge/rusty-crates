@@ -23,6 +23,7 @@ import math
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tarfile
@@ -223,30 +224,46 @@ def install_workloads(crate: Crate, head: Path, base: Path) -> None:
     root.write_text(add_member(root.read_text(encoding="utf-8"), crate.directory), encoding="utf-8")
 
 
+class CodeError(Exception):
+    """The compiler rejects the code."""
+
+
 def build(source: Path, target: Path, crate: Crate, workload: str, *options: str) -> Path:
     """Build a workload and return its executable."""
-    cmd = ["cargo", "bench", "--no-run", "--message-format=json-render-diagnostics", *options]
+    cmd = ["cargo", "bench", "--no-run", "--message-format=json", *options]
     cmd += [f"--package={crate.package}", f"--bench={workload}"]
     env = {**os.environ, "CARGO_TARGET_DIR": str(target)}
-    output = subprocess.run(cmd, cwd=source, env=env, stdout=subprocess.PIPE, encoding="utf-8", check=True).stdout
-    for message in map(json.loads, output.splitlines()):
+    result = subprocess.run(cmd, cwd=source, env=env, stdout=subprocess.PIPE, encoding="utf-8", check=False)
+    messages = [json.loads(line) for line in result.stdout.splitlines()]
+    diagnostics = [message["message"] for message in messages if message.get("reason") == "compiler-message"]
+    for diagnostic in diagnostics:
+        print(diagnostic["rendered"], file=sys.stderr)
+    # An error in the code points to it, unlike one of the linker or the file system. A killed compiler reports none.
+    if any(diagnostic["level"] == "error" and diagnostic["spans"] for diagnostic in diagnostics):
+        raise CodeError
+    result.check_returncode()
+    for message in messages:
         if message.get("executable") and message["target"]["name"] == workload:
             return Path(message["executable"])
     msg = f"cargo built no executable for {workload} of {crate.package}"
     raise RuntimeError(msg)
 
 
-def build_base(source: Path, target: Path, crate: Crate, workload: str, *, changed: bool) -> Path | None:
-    """Build a workload against the base, or return nothing if a changed workload doesn't work there."""
+def resolves(source: Path) -> bool:
+    """Check whether the dependencies of a workspace can be resolved from what is downloaded already."""
+    cmd = ["cargo", "metadata", "--offline", "--format-version=1"]
+    return subprocess.run(cmd, cwd=source, stdout=subprocess.DEVNULL, check=False).returncode == 0
+
+
+def build_base(source: Path, target: Path, crate: Crate, workload: str) -> Path | None:
+    """Build a workload against the base, or return nothing if their code doesn't fit together."""
     try:
-        # Everything is downloaded already, so the network can't make this fail.
-        return build(source, target, crate, workload, "--offline")
-    except subprocess.CalledProcessError:
-        # The base builds with its own workload, so with the same one, something else is wrong.
-        if not changed:
-            raise
-        print(f"{crate.name}: {workload} can't be built against the base, so its cases are new", flush=True)
-        return None
+        if resolves(source):
+            return build(source, target, crate, workload, "--offline")
+    except CodeError:
+        pass
+    print(f"{crate.name}: {workload} can't be built against the base, so its cases are new", flush=True)
+    return None
 
 
 # --- measurement
@@ -279,8 +296,8 @@ def base_instructions(executable: Path | None, case: str) -> int | None:
     try:
         return instructions(executable, case)
     except subprocess.CalledProcessError as error:
-        # The case itself exits with an error when the crate gives a wrong result. A signal has another cause.
-        if error.cmd[0] != str(executable) or error.returncode < 0:
+        # A wrong result or a crash comes from the crate, but the system kills a process when it is out of memory.
+        if error.cmd[0] != str(executable) or error.returncode == -signal.SIGKILL:
             raise
         print(error, flush=True)
         return None
@@ -298,11 +315,10 @@ def measure(crates: list[Crate], head: Path, bases: Path) -> list[Row]:
         for crate in crates:
             base = bases / crate.name
             subprocess.run(["cargo", "fetch", "--locked"], cwd=base, check=True)
-            changed = any(path.startswith(f"{crate.directory}/") for path in changed_files(base, head))
             install_workloads(crate, head, base)
             for workload in crate.workloads:
                 head_exe = build(head, Path(tmp) / "head", crate, workload, "--locked")
-                base_exe = build_base(base, Path(tmp) / "base", crate, workload, changed=changed)
+                base_exe = build_base(base, Path(tmp) / "base", crate, workload)
                 cases = subprocess.check_output([str(head_exe), "--list"], encoding="utf-8").splitlines()
                 if not cases:
                     msg = f"{workload} of {crate.package} has no cases"
@@ -376,7 +392,9 @@ def parse_args() -> argparse.Namespace:
     """Return the options."""
     parser = argparse.ArgumentParser(description=(__doc__ or "").partition("\n")[0])
     parser.add_argument("--base", default="origin/main", help="compare with where HEAD forked from this revision")
-    parser.add_argument("--threshold", type=float, default=1.0, help="largest allowed increase in percent")
+    parser.add_argument(
+        "--threshold", type=float, default=1.0, help="largest allowed increase in percent (default: %(default)g)"
+    )
     parser.add_argument("--report-only", action="store_true", help="report cases over the threshold without failing")
     parser.add_argument("--markdown", type=Path, help="write the report to this file too")
     parser.add_argument("--list-affected", action="store_true", help="only print the names of the affected crates")
