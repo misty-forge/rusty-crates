@@ -11,13 +11,14 @@ use cargo::tools::{CargoTool, ensure_llvm_tools};
 use command::{CommandExt, run_all};
 use commands::{
     audit, catalog, coverage, doc, features, fmt, lint, new, perf_gate, publish, semver, test,
+    uncovered,
 };
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut args = env::args().skip(1);
     let task = args.next().ok_or("expected a recipe command")?;
     // Just passes the recipe name before its positional arguments.
-    let package = args.nth(1);
+    let argument = args.nth(1);
     match task.as_str() {
         "setup" => {
             CargoTool::install_all()?;
@@ -27,7 +28,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         "lint" => run_all(lint::new()),
         "test" => {
             CargoTool::NEXTEST.ensure_installed()?;
-            run_all(test::new(&package.unwrap_or_default()))
+            run_all(test::new(&argument.unwrap_or_default()))
         }
         "doc" => doc::new().run(),
         "catalog" => catalog::new(&[]).run(),
@@ -47,19 +48,25 @@ fn main() -> Result<(), Box<dyn Error>> {
             CargoTool::LLVM_COV.ensure_installed()?;
             coverage::new().run()
         }
-        "perf-gate" => perf_gate::new(package.into_iter().chain(args)).run(),
+        "uncovered" => {
+            let base = argument.ok_or("expected a base commit or branch")?;
+            ensure_llvm_tools()?;
+            CargoTool::LLVM_COV.ensure_installed()?;
+            uncovered::run(&base)
+        }
+        "perf-gate" => perf_gate::new(argument.into_iter().chain(args)).run(),
         "semver" => {
-            let package = package.ok_or("expected a package name")?;
+            let package = argument.ok_or("expected a package name")?;
             CargoTool::SEMVER_CHECKS.ensure_installed()?;
             semver::new(&package).run()
         }
         "publish" | "publish-check" => publish::new(
-            &package.ok_or("expected a package name")?,
+            &argument.ok_or("expected a package name")?,
             task == "publish-check",
         )?
         .run(),
         "new" => {
-            let name = package.ok_or("expected a package name")?;
+            let name = argument.ok_or("expected a package name")?;
             let directory = Path::new("crates").join(&name);
             let [mut create, check, format] = new::commands(&name, &directory)?;
             create.run()?;

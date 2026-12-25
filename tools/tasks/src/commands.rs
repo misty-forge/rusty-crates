@@ -10,3 +10,4 @@ pub(crate) mod perf_gate;
 pub(crate) mod publish;
 pub(crate) mod semver;
 pub(crate) mod test;
+pub(crate) mod uncovered;
