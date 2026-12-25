@@ -29,6 +29,9 @@ jobs:
     name: ${{ matrix.check }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
       # The same on each architecture.
       crates: ${{ steps.affected.outputs.crates }}
@@ -51,9 +54,18 @@ jobs:
       - name: Install Valgrind
         if: steps.affected.outputs.crates != ''
         run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends valgrind
+      # Not from the event: a rerun gets the labels that the pull request had when the event happened.
+      - id: label
+        if: steps.affected.outputs.crates != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          accepted=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq 'any(.labels[]; .name == "perf-regression-accepted")')
+          echo "accepted=$accepted" | tee -a "$GITHUB_OUTPUT"
       - name: Compare instruction counts with the base
         env:
-          REPORT_ONLY: ${{ contains(github.event.pull_request.labels.*.name, 'perf-regression-accepted') && '1' || '' }}
+          REPORT_ONLY: ${{ steps.label.outputs.accepted == 'true' && '1' || '' }}
         run: |
           uv run --script .github/scripts/perf-gate.py --base "$BASE" --markdown "$RUNNER_TEMP/$REPORT" ${REPORT_ONLY:+--report-only}
       # Also when the check fails or times out. Without a report, an empty file replaces that of an earlier attempt.
