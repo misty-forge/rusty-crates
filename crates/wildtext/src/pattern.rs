@@ -128,13 +128,13 @@ impl Pattern {
         };
 
         // Nothing follows the last star, so it matches the rest of the text.
-        if self.tail_width == 0 {
+        let Some(last) = self.tail_width.checked_sub(1) else {
             return true;
-        }
+        };
 
         // The text after the last star contains no stars, so it matches a fixed number
         // of characters and can only match at the end of the text.
-        let Some(start) = last_chars_start(text, self.tail_width) else {
+        let Some((start, _)) = text.char_indices().nth_back(last) else {
             return false;
         };
         text[start..]
@@ -207,14 +207,6 @@ fn skip_chars(mut text: &str, count: usize) -> Option<&str> {
         text = &text[utf8_char_width(b)..];
     }
     Some(text)
-}
-
-/// Returns the byte offset of the last `count` characters of the text.
-fn last_chars_start(text: &str, count: usize) -> Option<usize> {
-    match count.checked_sub(1) {
-        None => Some(text.len()),
-        Some(n) => text.char_indices().nth_back(n).map(|(i, _)| i),
-    }
 }
 
 struct StarMatch<'pattern, 'text> {
