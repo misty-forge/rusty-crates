@@ -48,6 +48,8 @@ TIMEOUT = 10
 # The file that puts a benchmark package under the gate, and the threshold in percent when it sets none.
 CONFIG = "perf-gate.toml"
 DEFAULT_THRESHOLD = 1.0
+# What to do about a slowdown.
+HINT = "Add the `perf-regression-accepted` label if this is intended."
 # Where the container leaves the results, next to the sources.
 ROWS = "rows.json"
 # The names of a processor that differ between systems. The container on a Mac runs Linux, which says aarch64.
@@ -87,9 +89,10 @@ class Row:
 
     def change(self) -> str:
         """Return the change from the base in percent."""
-        if self.head is None:
-            return "too slow"
-        return "new" if self.base is None else f"{self.head / self.base - 1:+.2%}"
+        growth = self.growth()
+        if growth is None:
+            return "new"
+        return "too slow" if math.isinf(growth) else f"{growth:+.2f}%"
 
     def growth(self) -> float | None:
         """Return the change in percent, infinite beyond what can be measured, or nothing without a base."""
@@ -122,10 +125,9 @@ class Report:
         """Return the results of a crate that exceed its threshold."""
         return [row for row in self.of(crate) if row.exceeds(self.thresholds[crate])]
 
-    def mark(self, failed: object) -> str:
-        """Return the mark of a passed or failed result."""
-        if not failed:
-            return "✅"
+    @property
+    def failure_mark(self) -> str:
+        """Return the mark of a result that exceeds its threshold."""
         return "⚠️" if self.report_only else "❌"
 
 
@@ -427,34 +429,44 @@ def architecture() -> str:
     return ARCHITECTURES.get(machine, machine)
 
 
-def render(rows: list[Row], base: str, thresholds: dict[str, float], *, report_only: bool) -> str:
+def cell(text: str) -> str:
+    """Escape text for a cell of a table."""
+    return text.replace("|", r"\|")
+
+
+def count_cells(row: Row | None) -> list[str]:
+    """Return the instruction counts of a case on both sides."""
+    return ["" if row is None or count is None else f"{count:,}" for count in (row and row.base, row and row.head)]
+
+
+def render(report: Report) -> str:
     """Return the verdict by the threshold of each crate and the counts as markdown."""
-    lines = [f"## Performance gate on {architecture()}", ""]
+    rows = report.rows
+    lines = [f"## Performance gate on {report.arch}", ""]
     if not rows:
         return "\n".join([*lines, "✅ No measured crate is affected.", ""])
-    failed = sum(row.exceeds(thresholds[row.crate]) for row in rows)
+    failed = sum(row.exceeds(report.thresholds[row.crate]) for row in rows)
     new = sum(row.base is None for row in rows)
     if failed:
         verdict = f"{failed} of {len(rows)} cases exceed the base by more than the threshold"
-        icon = "⚠️" if report_only else "❌"
-        hint = "Reported only." if report_only else "Add the `perf-regression-accepted` label if this is intended."
-        lines += [f"{icon} **{verdict}.** {hint}", ""]
+        hint = "Reported only." if report.report_only else HINT
+        lines += [f"{report.failure_mark} **{verdict}.** {hint}", ""]
     elif new < len(rows):
         lines += ["✅ **No case exceeds the base by more than the threshold.**", ""]
     if new:
         lines += [f"⚠️ {new} of {len(rows)} cases couldn't be measured on the base and weren't compared.", ""]
-    lines += [f"Instructions compared with {base}:", ""]
+    lines += [f"Instructions compared with {report.base}:", ""]
     lines += [
         "| Crate | Case | Base | Head | Change | Threshold | |",
         "| --- | --- | ---: | ---: | ---: | ---: | --- |",
     ]
     for row in rows:
-        base_count, head_count = ("" if count is None else f"{count:,}" for count in (row.base, row.head))
-        threshold = thresholds[row.crate]
+        base_count, head_count = count_cells(row)
+        threshold = report.thresholds[row.crate]
         mark = "❌" if row.exceeds(threshold) else ""
-        case = row.case.replace("|", r"\|")
         lines.append(
-            f"| {row.crate} | {case} | {base_count} | {head_count} | {row.change()} | {threshold:g}% | {mark} |"
+            f"| {row.crate} | {cell(row.case)} | {base_count} | {head_count}"
+            f" | {row.change()} | {threshold:g}% | {mark} |"
         )
     return "\n".join([*lines, ""])
 
@@ -469,14 +481,8 @@ def percent(value: float, *, short: bool = False) -> str:
     return "0%" if text in ("+0.0%", "-0.0%") else text
 
 
-def cell(text: str) -> str:
-    """Escape text for a cell of a table."""
-    return text.replace("|", r"\|")
-
-
-def table(header: Iterable[str], alignment: str, rows: Iterable[Iterable[str]]) -> list[str]:
+def table(header: list[str], alignment: str, rows: Iterable[Iterable[str]]) -> list[str]:
     """Return the lines of a table whose first column is on the left."""
-    header = list(header)
     lines = [header, ["---", *[alignment] * (len(header) - 1)], *rows]
     return [*(f"| {' | '.join(line)} |" for line in lines), ""]
 
@@ -495,7 +501,7 @@ def overview_cell(report: Report, crate: str) -> str:
         return "new" if report.of(crate) else ""
     failed = report.failed(crate)
     low, high = percent(min(changes), short=True), percent(max(changes), short=True)
-    text = f"{report.mark(failed)} **{percent(statistics.median(changes), short=True)}**"
+    text = f"{report.failure_mark if failed else '✅'} **{percent(statistics.median(changes), short=True)}**"
     if low == high:
         return text
     return f"{text}<br><sub>{low} .. {f'**{high}**' if failed else high}</sub>"
@@ -509,18 +515,25 @@ def case_cell(report: Report, row: Row | None) -> str:
     if change is None:
         return "new"
     if row.exceeds(report.thresholds[row.crate]):
-        return f"{report.mark(failed=True)} **{percent(change)}**"
+        return f"{report.failure_mark} **{percent(change)}**"
     return percent(change)
+
+
+def worst_mark(reports: list[Report], failed: list[Report]) -> str:
+    """Return the mark of all reports, given those with failures. A missing report is a failure too."""
+    if not all(report.base for report in reports) or any(not report.report_only for report in failed):
+        return "❌"
+    return "⚠️" if failed else "✅"
 
 
 def headline(reports: list[Report], crate: str) -> str:
     """Return the verdict on a crate in one line."""
-    cases = {row.case for report in reports for row in report.of(crate)}
-    new = {row.case for report in reports for row in report.of(crate) if row.base is None}
-    failed = [(report, len(report.failed(crate))) for report in reports if report.failed(crate)]
+    rows = [row for report in reports for row in report.of(crate)]
+    cases = {row.case for row in rows}
+    new = {row.case for row in rows if row.base is None}
+    failed = [(report, len(found)) for report in reports if (found := report.failed(crate))]
+    mark = worst_mark(reports, [report for report, _ in failed])
     limit = next(report.thresholds[crate] for report in reports if crate in report.thresholds)
-    marks = [report.mark(failed=True) for report, _ in failed]
-    mark = "❌" if "❌" in marks or not all(report.base for report in reports) else next(iter(marks), "✅")
     text = f"none of {len(cases)} cases is more than {limit:g}% slower"
     if failed:
         (first, count), *others = failed
@@ -530,11 +543,6 @@ def headline(reports: list[Report], crate: str) -> str:
     if new:
         text += f" ({len(new)} new)"
     return f"{mark} <b>{crate}</b>: {text}"
-
-
-def count_cells(row: Row | None) -> list[str]:
-    """Return the instruction counts of a case on both sides."""
-    return ["" if row is None or count is None else f"{count:,}" for count in (row and row.base, row and row.head)]
 
 
 def crate_details(reports: list[Report], crate: str, *, counts: bool) -> list[str]:
@@ -571,8 +579,7 @@ def overall_verdict(reports: list[Report]) -> list[str]:
     if missing:
         lines += [f"**No report from {' and '.join(missing)}.** The measurement failed or didn't finish.", ""]
     if any(not report.report_only for report in failed):
-        hint = "Add the `perf-regression-accepted` label if this is intended."
-        lines += [f"**Some cases are slower than allowed.** {hint}", ""]
+        lines += [f"**Some cases are slower than allowed.** {HINT}", ""]
     elif failed:
         lines += ["**Some cases are slower than allowed, which the `perf-regression-accepted` label accepts.**", ""]
     elif any(row.base is not None for row in rows):
@@ -581,9 +588,7 @@ def overall_verdict(reports: list[Report]) -> list[str]:
         lines += ["**All cases are new, so there is nothing to compare.**", ""]
     elif not missing:
         lines += ["No measured crate is affected.", ""]
-    marks = ["❌"] if missing else [report.mark(failed=True) for report in failed]
-    mark = "❌" if "❌" in marks else next(iter(marks), "✅")
-    return [f"## {mark} Performance gate", "", *lines]
+    return [f"## {worst_mark(reports, failed)} Performance gate", "", *lines]
 
 
 def summarize(reports: list[Report]) -> str:
@@ -615,16 +620,15 @@ def read_report(path: Path) -> Report:
     return Report(**{**results, "rows": [Row(**row) for row in results["rows"]]})
 
 
-def finish(rows: list[Row], base: str, thresholds: dict[str, float], opts: argparse.Namespace) -> int:
+def finish(report: Report, opts: argparse.Namespace) -> int:
     """Report the results and return the exit status."""
-    text = render(rows, base, thresholds, report_only=opts.report_only)
+    text = render(report)
     print(text)
     if opts.markdown:
         opts.markdown.write_text(text, encoding="utf-8")
     if opts.json:
-        report = Report(architecture(), base, opts.report_only, thresholds, rows)
         opts.json.write_text(json.dumps(asdict(report)), encoding="utf-8")
-    return int(not opts.report_only and any(row.exceeds(thresholds[row.crate]) for row in rows))
+    return int(not report.report_only and any(report.failed(crate) for crate in report.thresholds))
 
 
 def threshold_option(text: str) -> float:
@@ -682,7 +686,7 @@ def main() -> int:
             print(*(crate.name for crate in crates), sep="\n")
             return 0
         if not crates:
-            return finish([], commit, {}, opts)
+            return finish(Report(architecture(), commit, opts.report_only), opts)
         for crate in crates:
             shutil.copytree(base, workdir / "bases" / crate.name)
         if shutil.which("valgrind"):
@@ -692,7 +696,7 @@ def main() -> int:
         else:
             sys.exit("Install valgrind on Linux, or Docker elsewhere.")
     thresholds = {crate.name: crate.threshold if opts.threshold is None else opts.threshold for crate in crates}
-    return finish(rows, commit, thresholds, opts)
+    return finish(Report(architecture(), commit, opts.report_only, thresholds, rows), opts)
 
 
 if __name__ == "__main__":

@@ -90,6 +90,11 @@ class BaseTest(unittest.TestCase):
 class ReportTest(unittest.TestCase):
     """Judge each case on its own."""
 
+    @staticmethod
+    def report(rows: list[object], *, report_only: bool) -> object:
+        """Return results with a threshold of 1%."""
+        return GATE["Report"]("x86_64", "abc", report_only, {"one": 1.0}, rows)
+
     def test_threshold(self) -> None:
         """Fail only above the threshold, and never for a new case."""
         self.assertFalse(Row("one", "a", 1000, 1010).exceeds(1.0))
@@ -99,14 +104,14 @@ class ReportTest(unittest.TestCase):
     def test_report(self) -> None:
         """Name the label for a failure, and tell when nothing was compared."""
         rows = [Row("one", "a|b", 1000, 1100), Row("one", "c", 1000, 500), Row("one", "d", None, 5)]
-        text = GATE["render"](rows, "abc", {"one": 1.0}, report_only=False)
+        text = GATE["render"](self.report(rows, report_only=False))
         self.assertRegex(text, r"^## Performance gate on \w+\n")
         self.assertIn("1 of 3 cases exceed", text)
         self.assertIn("perf-regression-accepted", text)
         self.assertIn(r"| one | a\|b | 1,000 | 1,100 | +10.00% | 1% | ❌ |", text)
         self.assertIn("| one | d |  | 5 | new | 1% |  |", text)
-        self.assertIn("Reported only", GATE["render"](rows, "abc", {"one": 1.0}, report_only=True))
-        self.assertNotIn("✅", GATE["render"](rows[2:], "abc", {"one": 1.0}, report_only=False))
+        self.assertIn("Reported only", GATE["render"](self.report(rows, report_only=True)))
+        self.assertNotIn("✅", GATE["render"](self.report(rows[2:], report_only=False)))
 
 
 class SummaryTest(unittest.TestCase):
