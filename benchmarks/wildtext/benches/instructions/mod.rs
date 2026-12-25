@@ -27,12 +27,22 @@ mod platform {
     use perf_event::{Builder, events::Hardware};
 
     /// Counts the user-space instructions of the current thread.
+    ///
+    /// Fails if the counter didn't run all the time, because it shared the hardware with
+    /// other counters or the thread moved to another type of core. Scaling a partial count
+    /// is too inexact to show differences of a few percent.
     pub(super) fn count(f: impl FnOnce()) -> io::Result<u64> {
         let mut counter = Builder::new(Hardware::INSTRUCTIONS).build()?;
         counter.enable()?;
         f();
         counter.disable()?;
-        counter.read()
+        let data = counter.read_count_and_time()?;
+        if data.time_running < data.time_enabled {
+            return Err(io::Error::other(
+                "the instruction counter ran for only part of the call",
+            ));
+        }
+        Ok(data.count)
     }
 }
 
