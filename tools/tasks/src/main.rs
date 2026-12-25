@@ -46,7 +46,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         "coverage" => {
             ensure_llvm_tools()?;
             CargoTool::LLVM_COV.ensure_installed()?;
-            coverage::new().run()
+            coverage::new(Path::new(coverage::REPORT)).run()
         }
         "uncovered" => {
             let base = argument.ok_or("expected a base commit or branch")?;
