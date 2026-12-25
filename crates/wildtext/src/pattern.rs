@@ -1,7 +1,7 @@
 use std::fmt;
 use std::ops::Range;
 
-use memchr::{memchr3_iter, memmem};
+use memchr::{arch::all::is_equal, memchr3_iter, memmem};
 
 use crate::utf8::{is_utf8_continuation, utf8_char_width};
 
@@ -165,7 +165,8 @@ impl Pattern {
 
         // The text after the last star contains no stars, so it can only match at the end.
         self.match_end(tail, text)
-            .is_some_and(|text| text.ends_with(self.literal(star)))
+            .and_then(|text| strip_literal_end(text, self.literal(star)))
+            .is_some()
     }
 
     /// Matches segments that may contain stars, choosing the leftmost match for each star
@@ -211,7 +212,7 @@ impl Pattern {
     /// Matches segments without stars at the end of the text and returns the text before them.
     fn match_end<'text>(&self, segments: &[Segment], mut text: &'text [u8]) -> Option<&'text [u8]> {
         for segment in segments.iter().rev() {
-            text = text.strip_suffix(self.literal(segment))?;
+            text = strip_literal_end(text, self.literal(segment))?;
             text = skip_last_chars(text, segment.wild.min)?;
         }
         Some(text)
@@ -231,26 +232,23 @@ fn strip_literal<'text>(text: &'text [u8], literal: &[u8]) -> Option<&'text [u8]
     equal(start, literal).then_some(rest)
 }
 
+/// Returns the text before the literal at its end.
+#[inline]
+fn strip_literal_end<'text>(text: &'text [u8], literal: &[u8]) -> Option<&'text [u8]> {
+    let (rest, end) = text.split_at_checked(text.len().checked_sub(literal.len())?)?;
+    equal(end, literal).then_some(rest)
+}
+
 /// Compares two slices of the same length, without calling `memcmp` if they are short.
 ///
 /// Most literals are short, and the call takes longer than comparing them.
 #[inline]
 fn equal(a: &[u8], b: &[u8]) -> bool {
-    match b.len() {
-        0 => true,
-        1 => a[0] == b[0],
-        2..4 => equal_ends::<2>(a, b),
-        4..8 => equal_ends::<4>(a, b),
-        8..=SHORT_LITERAL => equal_ends::<8>(a, b),
-        _ => a == b,
+    if b.len() <= SHORT_LITERAL {
+        is_equal(a, b)
+    } else {
+        a == b
     }
-}
-
-/// Compares the first and the last `N` bytes, which overlap or meet
-/// if the slices have at most `2 * N` bytes and so cover all of them.
-#[inline]
-fn equal_ends<const N: usize>(a: &[u8], b: &[u8]) -> bool {
-    a.first_chunk::<N>() == b.first_chunk() && a.last_chunk::<N>() == b.last_chunk()
 }
 
 /// Skips `count` characters at the start of the text.
@@ -383,6 +381,7 @@ impl Compiler {
 
     /// Adds text to the current literal. All literals together can't be longer than the pattern,
     /// so reserving `pattern_len` bytes for the first text is enough for all of them.
+    /// Without any text, as in `*`, nothing is allocated.
     fn append(&mut self, text: &str, pattern_len: usize) {
         if text.is_empty() {
             return;

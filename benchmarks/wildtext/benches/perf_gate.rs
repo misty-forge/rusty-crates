@@ -37,6 +37,15 @@ struct Case {
 }
 
 impl Case {
+    fn build(name: &str, pattern: String, rounds: u32) -> Self {
+        Self {
+            name: format!("Build {name}"),
+            pattern,
+            operation: Operation::Build,
+            rounds,
+        }
+    }
+
     fn run(&self) {
         let pattern = Pattern::new(&self.pattern);
         match &self.operation {
@@ -63,12 +72,11 @@ impl Case {
 fn cases() -> Vec<Case> {
     let mut cases = Vec::new();
     for case in short_text_cases::CASES {
-        cases.push(Case {
-            name: format!("Build {} `{}`", case.name, case.pattern),
-            pattern: case.pattern.to_owned(),
-            operation: Operation::Build,
-            rounds: SIMPLE_BUILD_ROUNDS,
-        });
+        cases.push(Case::build(
+            &format!("{} `{}`", case.name, case.pattern),
+            case.pattern.to_owned(),
+            SIMPLE_BUILD_ROUNDS,
+        ));
         for (texts, expected) in case.groups() {
             let outcome = if expected { "matching" } else { "other" };
             cases.push(Case {
@@ -96,14 +104,9 @@ fn cases() -> Vec<Case> {
     for (name, pattern) in [
         ("multiple stars", "*prod*worker*error*".to_owned()),
         ("UTF-8 literals", "*東京*警告*".to_owned()),
-        ("long literal", format!("*{}?b", "a".repeat(1_000))),
+        ("long literal", repeated_literal_cases::CASES[0].pattern()),
     ] {
-        cases.push(Case {
-            name: format!("Build {name}"),
-            pattern,
-            operation: Operation::Build,
-            rounds: LONGER_BUILD_ROUNDS,
-        });
+        cases.push(Case::build(name, pattern, LONGER_BUILD_ROUNDS));
     }
     cases
 }
