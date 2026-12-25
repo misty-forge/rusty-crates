@@ -109,6 +109,91 @@ class ReportTest(unittest.TestCase):
         self.assertNotIn("✅", GATE["render"](rows[2:], "abc", {"one": 1.0}, report_only=False))
 
 
+class SummaryTest(unittest.TestCase):
+    """Join the results of the architectures."""
+
+    @staticmethod
+    def report(arch: str, *rows: tuple[str, int | None, int | None], **options: object) -> object:
+        """Return the results of one crate on an architecture."""
+        fields = {"base": "abc", "thresholds": {"one": 10.0}, "rows": [Row("one", *row) for row in rows], **options}
+        return GATE["Report"](arch, **fields)
+
+    def summarize(self, *reports: object) -> str:
+        """Return the report on all architectures."""
+        return str(GATE["summarize"](list(reports)))
+
+    def test_failure_on_one_architecture(self) -> None:
+        """Show both architectures in a row, and the slowest cases first."""
+        x86 = self.report("x86_64", ("a|b", 1000, 900), ("c", 1000, 1302), ("d", 1000, 990))
+        arm = self.report("aarch64", ("a|b", 1000, 800), ("c", 1000, 1076), ("d", 1000, 1000))
+        text = self.summarize(x86, arm)
+        self.assertTrue(text.startswith("## ❌ Performance gate\n"), text)
+        self.assertIn("`perf-regression-accepted` label if this is intended", text)
+        self.assertIn(
+            "| one | ❌ **-1.0%**<br><sub>-10% .. **+30%**</sub> | ✅ **0%**<br><sub>-20% .. +7.6%</sub> |", text
+        )
+        self.assertIn("❌ <b>one</b>: 1 of 3 cases is more than 10% slower on x86_64</summary>", text)
+        self.assertIn("| c | ❌ **+30.2%** | +7.6% |\n| d | -1.0% | 0% |\n| a\\|b | -10.0% | -20.0% |", text)
+        self.assertIn("| c | 1,000 | 1,302 | 1,000 | 1,076 |", text)
+
+    def test_failures_on_both_architectures(self) -> None:
+        """Count the failures of each architecture, a case that takes too long included."""
+        x86 = self.report("x86_64", ("a", 1000, 1200), ("b", 1000, None), ("c", 1000, 1000))
+        text = self.summarize(x86, self.report("aarch64", ("a", 1000, 1200), ("b", 1000, 1000), ("c", 1000, 1000)))
+        self.assertIn("2 of 3 cases are more than 10% slower on x86_64, 1 on aarch64", text)
+        self.assertIn("❌ **+20%**<br><sub>0% .. **too slow**</sub>", text)
+        self.assertIn("| b | ❌ **too slow** | 0% |", text)
+
+    def test_accepted_slowdown(self) -> None:
+        """Warn about a slowdown that the label accepts."""
+        text = self.summarize(self.report("x86_64", ("a", 1000, 1200), report_only=True))
+        self.assertTrue(text.startswith("## ⚠️ Performance gate\n"), text)
+        self.assertNotIn("❌", text)
+
+    def test_no_change(self) -> None:
+        """Leave out a range that has nothing to tell."""
+        text = self.summarize(self.report("x86_64", ("a", 1000, 1000), ("b", 1000, 1000)))
+        self.assertIn("| one | ✅ **0%** |", text)
+        self.assertIn("none of 2 cases is more than 10% slower", text)
+
+    def test_new_cases(self) -> None:
+        """Compare only the cases that the base has."""
+        text = self.summarize(self.report("x86_64", ("a", None, 5), ("b", 1000, 900)))
+        self.assertIn("| one | ✅ **-10%** |", text)
+        self.assertIn("(1 new)", text)
+        self.assertIn("| a | new |", text)
+        only_new = self.summarize(self.report("x86_64", ("a", None, 5)))
+        self.assertIn("| one | new |", only_new)
+        self.assertIn("nothing to compare", only_new)
+
+    def test_missing_results(self) -> None:
+        """Fail visibly when a measurement left an empty file or none."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "aarch64.json"
+            self.assertFalse(GATE["read_report"](path).base)
+            path.touch()
+            text = self.summarize(self.report("x86_64", ("a", 1000, 1000)), GATE["read_report"](path))
+        self.assertTrue(text.startswith("## ❌ Performance gate\n"), text)
+        self.assertIn("No report from aarch64", text)
+        self.assertIn("| one | ✅ **0%** | ❌ no report |", text)
+
+    def test_unaffected(self) -> None:
+        """Replace the report of an earlier commit when no crate is affected any more."""
+        text = self.summarize(self.report("x86_64", thresholds={}), self.report("aarch64", thresholds={}))
+        self.assertIn("## ✅ Performance gate\n\nNo measured crate is affected.", text)
+
+    def test_long_report(self) -> None:
+        """Leave out the counts first, then the cases, to stay within the limit of a comment."""
+        for cases, kept, dropped in ((600, "| case 1 ", "Instruction counts"), (6000, "| one |", "| case 1 ")):
+            with self.subTest(cases):
+                rows = [(f"case {i} {'x' * 40}", 10**9, 10**9) for i in range(cases)]
+                text = self.summarize(self.report("x86_64", *rows), self.report("aarch64", *rows))
+                self.assertLessEqual(len(text), GATE["MAX_COMMENT"])
+                self.assertIn(kept, text)
+                self.assertNotIn(dropped, text)
+                self.assertIn("job summaries of the run", text)
+
+
 # Stand-ins for the tools, where a crate and its workload are shell code that prints an instruction count.
 TOOLS = {
     "cargo": """
@@ -217,6 +302,14 @@ class GateTest(unittest.TestCase):
         slower = self.compare("", "COUNT=1100\n")
         self.assertEqual(slower.returncode, 1, slower.stderr)
         self.assertIn("| one | case | 1,000 | 1,100 | +10.00% | 1% | ❌ |", slower.stdout)
+
+    def test_results_for_the_summary(self) -> None:
+        """Write results that the summary can read, also when the check fails."""
+        path = self.repo.parent / "aarch64.json"
+        self.assertEqual(self.compare("", "COUNT=1100\n", f"--json={path}").returncode, 1)
+        script = self.repo / ".github/scripts/perf-gate.py"
+        summary = subprocess.check_output([sys.executable, str(script), f"--summarize={path}"], encoding="utf-8")
+        self.assertIn("| one | ❌ **+10%** |", summary)
 
     def test_exit_status_of_a_report(self) -> None:
         """Pass with the same slowdown when it is only reported."""
