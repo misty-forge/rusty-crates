@@ -13,8 +13,8 @@ runs, which can be larger.
 
 Compares `wildtext` with `glob`, `globset` and `wildmatch` on building a pattern
 and on matching with it, separately for texts that match and texts that don't. The
-best result in each scenario is in bold, together with those that are within the
-noise of it. The tables in the
+best result in each scenario is in bold and underlined, together with those that
+are within the noise of it. The tables in the
 [crate's README](../../crates/wildtext/README.md#benchmarks) come from this
 benchmark, with crate versions and thousands separators added and the spread
 removed.

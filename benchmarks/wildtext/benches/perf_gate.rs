@@ -1,4 +1,4 @@
-//! Runs cases of `Pattern::matches` a fixed number of times for the performance gate,
+//! Runs cases of `Pattern::new` and `Pattern::matches` a fixed number of times for the performance gate,
 //! which counts the instructions of each, see `.github/scripts/perf-gate.py`.
 //!
 //! With `--list`, prints the names of the cases, one per line. With the name of a case,
@@ -18,23 +18,43 @@ const SHORT_TEXT_ROUNDS: u32 = 100_000;
 /// The number of times that a case matches its long text.
 const REPEATED_LITERAL_ROUNDS: u32 = 2_000;
 
+/// The number of times that a case builds a simple pattern.
+const SIMPLE_BUILD_ROUNDS: u32 = 100_000;
+
+/// The number of times that a case builds a longer pattern.
+const LONGER_BUILD_ROUNDS: u32 = 20_000;
+
+enum Operation {
+    Build,
+    Match { texts: Vec<String>, expected: bool },
+}
+
 struct Case {
     name: String,
     pattern: String,
-    texts: Vec<String>,
-    expected: bool,
+    operation: Operation,
     rounds: u32,
 }
 
 impl Case {
     fn run(&self) {
         let pattern = Pattern::new(&self.pattern);
-        for text in &self.texts {
-            assert_eq!(pattern.matches(text), self.expected, "{}", self.name);
-        }
-        for _ in 0..self.rounds {
-            for text in &self.texts {
-                black_box(black_box(&pattern).matches(black_box(text)));
+        match &self.operation {
+            Operation::Build => {
+                assert_eq!(pattern.to_string(), self.pattern, "{}", self.name);
+                for _ in 0..self.rounds {
+                    black_box(Pattern::new(black_box(&self.pattern)));
+                }
+            }
+            Operation::Match { texts, expected } => {
+                for text in texts {
+                    assert_eq!(pattern.matches(text), *expected, "{}", self.name);
+                }
+                for _ in 0..self.rounds {
+                    for text in texts {
+                        black_box(black_box(&pattern).matches(black_box(text)));
+                    }
+                }
             }
         }
     }
@@ -43,13 +63,21 @@ impl Case {
 fn cases() -> Vec<Case> {
     let mut cases = Vec::new();
     for case in short_text_cases::CASES {
+        cases.push(Case {
+            name: format!("Build {} `{}`", case.name, case.pattern),
+            pattern: case.pattern.to_owned(),
+            operation: Operation::Build,
+            rounds: SIMPLE_BUILD_ROUNDS,
+        });
         for (texts, expected) in case.groups() {
             let outcome = if expected { "matching" } else { "other" };
             cases.push(Case {
                 name: format!("{} `{}`, {outcome} texts", case.name, case.pattern),
                 pattern: case.pattern.to_owned(),
-                texts: texts.iter().copied().map(str::to_owned).collect(),
-                expected,
+                operation: Operation::Match {
+                    texts: texts.iter().copied().map(str::to_owned).collect(),
+                    expected,
+                },
                 rounds: SHORT_TEXT_ROUNDS,
             });
         }
@@ -58,9 +86,23 @@ fn cases() -> Vec<Case> {
         cases.push(Case {
             name: format!("Repeated literal, {}", case.name()),
             pattern: case.pattern(),
-            texts: vec![case.text()],
-            expected: false,
+            operation: Operation::Match {
+                texts: vec![case.text()],
+                expected: false,
+            },
             rounds: REPEATED_LITERAL_ROUNDS,
+        });
+    }
+    for (name, pattern) in [
+        ("multiple stars", "*prod*worker*error*".to_owned()),
+        ("UTF-8 literals", "*東京*警告*".to_owned()),
+        ("long literal", format!("*{}?b", "a".repeat(1_000))),
+    ] {
+        cases.push(Case {
+            name: format!("Build {name}"),
+            pattern,
+            operation: Operation::Build,
+            rounds: LONGER_BUILD_ROUNDS,
         });
     }
     cases

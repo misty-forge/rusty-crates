@@ -197,8 +197,17 @@ fn overlap(a: &Timing, b: &Timing) -> bool {
     a.lower <= b.upper && b.lower <= a.upper
 }
 
-/// Formats one time of each library, with the shortest in bold.
-/// Times that the noise doesn't tell from the shortest are in bold too.
+/// Formats the name of a library, with the measured crate underlined to stand out.
+fn label(library: &str) -> String {
+    if library == "wildtext" {
+        format!("<ins>{library}</ins>")
+    } else {
+        library.to_owned()
+    }
+}
+
+/// Formats one time of each library, with the shortest in bold and underlined.
+/// So are the times that the noise doesn't tell from the shortest.
 fn cells(timings: &[LibraryTimings; 4], timing: impl Fn(&LibraryTimings) -> Timing) -> [String; 4] {
     let timings = timings.each_ref().map(timing);
     let best = timings
@@ -208,7 +217,7 @@ fn cells(timings: &[LibraryTimings; 4], timing: impl Fn(&LibraryTimings) -> Timi
     timings.each_ref().map(|timing| {
         let (median, spread) = (timing.median, timing.spread());
         if overlap(timing, best) {
-            format!("**{median:.1}** {spread}")
+            format!("**<ins>{median:.1}</ins>** {spread}")
         } else {
             format!("{median:.1} {spread}")
         }
@@ -226,7 +235,10 @@ fn main() {
         let build = cells(timings, |timings| timings.build);
         let matching = cells(timings, |timings| timings.matching);
         for ((timings, build), matching) in timings.iter().zip(build).zip(matching) {
-            println!("| {name} | {} | {build} | {matching} |", timings.library);
+            println!(
+                "| {name} | {} | {build} | {matching} |",
+                label(timings.library)
+            );
         }
     }
 
@@ -236,7 +248,7 @@ fn main() {
     for (Scenario { name, .. }, timings) in scenarios.iter().zip(&timings) {
         let other = cells(timings, |timings| timings.other);
         for (timings, other) in timings.iter().zip(other) {
-            println!("| {name} | {} | {other} |", timings.library);
+            println!("| {name} | {} | {other} |", label(timings.library));
         }
     }
     end_report();
