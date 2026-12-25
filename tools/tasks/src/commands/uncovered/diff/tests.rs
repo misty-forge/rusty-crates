@@ -86,3 +86,11 @@ fn accepts_files_replaced_by_symlinks() {
 fn asks_git_to_compare_binary_looking_sources() {
     assert!(diff_args("main").contains(&"--text"));
 }
+
+#[test]
+fn notices_files_modified_after_the_start() {
+    let now = SystemTime::now();
+    let day = std::time::Duration::from_secs(24 * 60 * 60);
+    assert!(modified_since(SystemTime::UNIX_EPOCH).unwrap());
+    assert!(!modified_since(now + day).unwrap());
+}

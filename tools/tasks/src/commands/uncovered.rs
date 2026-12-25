@@ -4,39 +4,32 @@ mod diff;
 mod lcov;
 
 use std::{
-    collections::BTreeMap, env, error::Error, fs, ops::RangeInclusive, path::Path, process::Command,
+    collections::BTreeMap, env, error::Error, fs, ops::RangeInclusive, path::Path,
+    process::Command, time::SystemTime,
 };
 
 use crate::command::CommandExt;
 
 use super::coverage;
-use diff::{ChangedLines, Changes};
+use diff::ChangedLines;
 use lcov::Report;
 
 /// Generates the coverage report and prints the uncovered lines changed since the merge base with `base`.
 pub(crate) fn run(base: &str) -> Result<(), Box<dyn Error>> {
-    print!("{}", analyze(base, || diff::changes(base), measure)?);
-    Ok(())
-}
-
-fn analyze(
-    base: &str,
-    changes: impl Fn() -> Result<Changes, Box<dyn Error>>,
-    measure: impl FnOnce() -> Result<Report, Box<dyn Error>>,
-) -> Result<String, Box<dyn Error>> {
+    let started = SystemTime::now();
     // Read the changes first to reject an unknown base before the slow coverage run.
-    let before = changes()?;
-    if before.lines.is_empty() {
-        return Ok(format!(
-            "No Rust lines changed since the merge base with {base}.\n"
-        ));
+    let changed = diff::changed_lines(base)?;
+    if changed.is_empty() {
+        println!("No Rust lines changed since the merge base with {base}.");
+        return Ok(());
     }
     let report = measure()?;
-    // The report describes the measured sources, so it says nothing about later edits.
-    if changes()? != before {
-        return Err("Rust files changed during the coverage run, so run the recipe again".into());
+    // The report may not match files edited during the run, so don't show any results.
+    if diff::modified_since(started)? {
+        return Err("files changed during the coverage run, so run the recipe again".into());
     }
-    Ok(summary(&before.lines, &report, base))
+    print!("{}", summary(&changed, &report, base));
+    Ok(())
 }
 
 fn measure() -> Result<Report, Box<dyn Error>> {

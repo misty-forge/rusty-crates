@@ -1,46 +1,15 @@
 //! Finds the Rust lines that the working tree changes.
 
 use std::{
-    collections::BTreeMap, error::Error, fs, io, ops::RangeInclusive, process::Command,
+    collections::BTreeMap, error::Error, fs, ops::RangeInclusive, process::Command,
     time::SystemTime,
 };
 
 /// Changed line ranges by slash-separated path from the repository root.
 pub(super) type ChangedLines = BTreeMap<String, Vec<RangeInclusive<u32>>>;
 
-/// Changed lines together with the state of the sources they were found in.
-#[derive(Debug, PartialEq, Eq)]
-pub(super) struct Changes {
-    pub(super) lines: ChangedLines,
-    /// Changed files in the order of `lines`, or `None` for an unreadable one.
-    pub(super) sources: Vec<Option<Source>>,
-}
-
-/// State of a source file, compared to notice edits.
-#[derive(Debug, PartialEq, Eq)]
-pub(super) struct Source {
-    /// Differs even when an edit has been undone, as by `git stash` and `git stash pop`.
-    pub(super) modified: SystemTime,
-    pub(super) contents: Vec<u8>,
-}
-
-impl Source {
-    fn read(path: &str) -> io::Result<Self> {
-        Ok(Self {
-            modified: fs::metadata(path)?.modified()?,
-            contents: fs::read(path)?,
-        })
-    }
-}
-
-/// Returns the changes since the merge base of `base` and `HEAD`, including untracked files.
-pub(super) fn changes(base: &str) -> Result<Changes, Box<dyn Error>> {
-    let lines = changed_lines(base)?;
-    let sources = lines.keys().map(|path| Source::read(path).ok()).collect();
-    Ok(Changes { lines, sources })
-}
-
-fn changed_lines(base: &str) -> Result<ChangedLines, Box<dyn Error>> {
+/// Returns the lines that differ from the merge base of `base` and `HEAD`, including untracked files.
+pub(super) fn changed_lines(base: &str) -> Result<ChangedLines, Box<dyn Error>> {
     let diff = git(&diff_args(base))?;
     let mut changed = parse(&diff)?;
     let untracked = git(&[
@@ -58,6 +27,21 @@ fn changed_lines(base: &str) -> Result<ChangedLines, Box<dyn Error>> {
             .push(1..=u32::MAX);
     }
     Ok(changed)
+}
+
+/// Tells whether any file in the working tree, except the ignored ones, was modified after `time`.
+pub(super) fn modified_since(time: SystemTime) -> Result<bool, Box<dyn Error>> {
+    let files = git(&[
+        "ls-files",
+        "--cached",
+        "--others",
+        "--exclude-standard",
+        "-z",
+    ])?;
+    Ok(files
+        .split_terminator('\0')
+        .filter_map(|path| fs::metadata(path).and_then(|file| file.modified()).ok())
+        .any(|modified| modified > time))
 }
 
 fn diff_args(base: &str) -> Vec<&str> {

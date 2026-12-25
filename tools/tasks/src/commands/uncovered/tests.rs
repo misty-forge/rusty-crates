@@ -3,12 +3,7 @@
     reason = "a file can have a single changed range"
 )]
 
-use std::{
-    cell::Cell,
-    time::{Duration, SystemTime},
-};
-
-use super::{diff::Source, *};
+use super::*;
 
 fn changed(files: &[(&str, &[RangeInclusive<u32>])]) -> ChangedLines {
     files
@@ -60,56 +55,5 @@ fn measures_code_behind_optional_features() {
         coverage_command()
             .get_args()
             .any(|arg| arg == "--all-features")
-    );
-}
-
-/// Changed range, modification time and contents of the only source.
-type State = (RangeInclusive<u32>, u64, &'static str);
-
-/// Analyzes a run that starts with one state of the source and ends with another.
-fn analyze_edit(before: &State, after: &State) -> Result<String, Box<dyn Error>> {
-    let measured = Cell::new(false);
-    analyze(
-        "main",
-        || {
-            let (range, modified, contents) = if measured.get() { after } else { before };
-            Ok(Changes {
-                lines: changed(&[("src/a.rs", std::slice::from_ref(range))]),
-                sources: vec![Some(Source {
-                    modified: SystemTime::UNIX_EPOCH + Duration::from_secs(*modified),
-                    contents: contents.as_bytes().to_vec(),
-                })],
-            })
-        },
-        || {
-            measured.set(true);
-            Ok(report("src/a.rs", &[(1, 1)]))
-        },
-    )
-}
-
-#[test]
-fn rejects_edits_made_during_the_coverage_run() {
-    for (name, before, after) in [
-        ("moved lines", (1..=1, 1, "a"), (7..=7, 1, "a")),
-        ("same lines", (1..=1, 1, "a"), (1..=1, 1, "b")),
-        (
-            "untracked file",
-            (1..=u32::MAX, 1, "a"),
-            (1..=u32::MAX, 1, "a\nb"),
-        ),
-        ("undone edit", (1..=1, 1, "a"), (1..=1, 2, "a")),
-    ] {
-        let result = analyze_edit(&before, &after);
-        assert!(result.is_err(), "{name}: {result:?}");
-    }
-}
-
-#[test]
-fn accepts_sources_left_alone_during_the_coverage_run() {
-    let state = (1..=1, 1, "a");
-    assert_eq!(
-        analyze_edit(&state, &state).unwrap(),
-        "Every measured line changed since the merge base with main is covered.\n"
     );
 }
