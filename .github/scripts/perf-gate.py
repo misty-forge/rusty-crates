@@ -30,7 +30,7 @@ import tempfile
 import tomllib
 from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
@@ -41,6 +41,8 @@ IMAGE = "rust:1-trixie"
 # Seconds for a case to finish on the base without valgrind. Cases take a fraction of a second, and one that exceeds
 # this, as before a fix of a quadratic algorithm, would take too long under valgrind.
 BASE_TIMEOUT = 10
+# Where the container leaves the results, next to the base sources.
+ROWS = "rows.json"
 # Changes to these affect every measurement. The root manifest is compared separately.
 SHARED_INPUTS = (
     "rust-toolchain.toml",
@@ -89,7 +91,10 @@ def git(*args: str) -> str:
 
 
 def read_workspace(root: Path) -> tuple[list[Crate], dict[str, str]]:
-    """Return the crates under the gate and the directory of each workspace package."""
+    """Return the crates under the gate and the directory of each workspace package.
+
+    Reads the manifests instead of asking Cargo, as CI has no toolchain unless there is something to measure.
+    """
     crates, directories = [], {}
     for member in tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))["workspace"]["members"]:
         manifest = tomllib.loads((root / member / "Cargo.toml").read_text(encoding="utf-8"))
@@ -156,12 +161,19 @@ def affected_crates(base: str) -> list[Crate]:
 
 def relax_path_requirements(manifest: str) -> str:
     """Let the path dependencies of a manifest have any version, as the base has older ones after a release."""
-    return re.sub(
+    relaxed = re.sub(
         r"^.*\bpath\s*=.*$",
         lambda line: re.sub(r'\bversion\s*=\s*"[^"]*"', 'version = "*"', line[0]),
         manifest,
         flags=re.MULTILINE,
     )
+    dependencies = tomllib.loads(relaxed).get("dev-dependencies", {})
+    for name, dependency in dependencies.items():
+        # Otherwise, the base build would fail after a release and all cases would pass as new.
+        if "path" in dependency and dependency.get("version", "*") != "*":
+            msg = f"write the dependency on {name} as an inline table on one line"
+            raise ValueError(msg)
+    return relaxed
 
 
 def add_member(manifest: str, member: str) -> str:
@@ -273,21 +285,15 @@ def extract(commit: str, target: Path) -> None:
             tar.extractall(target, filter="data")
 
 
-def measure_in_docker(opts: argparse.Namespace, base: str, bases: Path) -> int:
-    """Run the measurement on prepared sources in a container and return its exit status."""
-    report = bases / "report.md"
+def measure_in_docker(bases: Path) -> list[Row]:
+    """Run the measurement on prepared sources in a container."""
     cmd = ["docker", "run", "--rm", "--init", "-v", f"{ROOT}:/src:ro", "-v", f"{bases}:/bases", "-w", "/src"]
     cmd += ["-v", "rusty-crates-perf-gate-registry:/usr/local/cargo/registry"]
     cmd += ["-v", "rusty-crates-perf-gate-rustup:/usr/local/rustup"]
     script = "apt-get update -qq >/dev/null && apt-get install -y -qq valgrind >/dev/null"
-    script += ' && exec python3 .github/scripts/perf-gate.py "$@"'
-    cmd += [IMAGE, "bash", "-c", script, "perf-gate.py", "--prepared=/bases", f"--base={base}"]
-    cmd += [f"--threshold={opts.threshold}", f"--markdown=/bases/{report.name}"]
-    cmd += ["--report-only"] if opts.report_only else []
-    status = subprocess.run(cmd, check=False).returncode
-    if opts.markdown and report.is_file():
-        shutil.copyfile(report, opts.markdown)
-    return status
+    script += " && exec python3 .github/scripts/perf-gate.py --prepared=/bases"
+    subprocess.run([*cmd, IMAGE, "bash", "-c", script], check=True)
+    return [Row(**row) for row in json.loads((bases / ROWS).read_text(encoding="utf-8"))]
 
 
 # --- report
@@ -349,7 +355,9 @@ def main() -> int:
     opts = parse_args()
     if opts.prepared:
         crates = [crate for crate in read_workspace(ROOT)[0] if (opts.prepared / crate.name).is_dir()]
-        return finish(measure(crates, ROOT, opts.prepared), opts.base, opts)
+        results = [asdict(row) for row in measure(crates, ROOT, opts.prepared)]
+        (opts.prepared / ROWS).write_text(json.dumps(results), encoding="utf-8")
+        return 0
 
     base = git("merge-base", "HEAD", opts.base).strip()
     crates = affected_crates(base)
@@ -365,9 +373,8 @@ def main() -> int:
         bases = Path(tmp).resolve()
         for crate in crates:
             extract(base, bases / crate.name)
-        if not has_valgrind:
-            return measure_in_docker(opts, base, bases)
-        return finish(measure(crates, ROOT, bases), base, opts)
+        rows = measure(crates, ROOT, bases) if has_valgrind else measure_in_docker(bases)
+    return finish(rows, base, opts)
 
 
 if __name__ == "__main__":

@@ -56,10 +56,8 @@ fn main() {
     println!("| Case | Pattern | Texts match | Instructions | Match (ns) |");
     println!("| --- | --- | --- | ---: | ---: |");
     for case in CASES {
-        for (texts, expected) in [(case.other, false), (case.matching, true)] {
-            if !texts.is_empty() {
-                measure(case, texts, expected);
-            }
+        for (texts, expected) in case.groups() {
+            measure(case, texts, expected);
         }
     }
 }

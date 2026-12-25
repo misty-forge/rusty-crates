@@ -69,6 +69,11 @@ class BaseTest(unittest.TestCase):
         dependencies = tomllib.loads(GATE["relax_path_requirements"](manifest))["dev-dependencies"]
         self.assertEqual(dependencies, {"glob": {"version": "0.3"}, "one": {"path": "../one", "version": "*"}})
 
+    def test_rejects_a_path_requirement_it_cannot_relax(self) -> None:
+        """Fail instead of reporting every case as new."""
+        with self.assertRaises(ValueError):
+            GATE["relax_path_requirements"]('[dev-dependencies.one]\npath = "../one"\nversion = "0.2.0"\n')
+
     def test_adds_a_missing_member_once(self) -> None:
         """Register a workload that the base doesn't have."""
         manifest = GATE["add_member"]('[workspace]\nmembers = [\n  "crates/one",\n]\n', "benchmarks/one")

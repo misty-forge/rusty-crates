@@ -3,8 +3,17 @@
 pub(crate) struct Case {
     pub(crate) name: &'static str,
     pub(crate) pattern: &'static str,
-    pub(crate) matching: &'static [&'static str],
-    pub(crate) other: &'static [&'static str],
+    matching: &'static [&'static str],
+    other: &'static [&'static str],
+}
+
+impl Case {
+    /// Returns the texts that match and those that don't, each with the outcome, if there are any.
+    pub(crate) fn groups(&self) -> impl Iterator<Item = (&'static [&'static str], bool)> {
+        [(self.other, false), (self.matching, true)]
+            .into_iter()
+            .filter(|(texts, _)| !texts.is_empty())
+    }
 }
 
 pub(crate) const CASES: &[Case] = &[

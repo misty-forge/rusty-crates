@@ -43,19 +43,15 @@ impl Case {
 fn cases() -> Vec<Case> {
     let mut cases = Vec::new();
     for case in short_text_cases::CASES {
-        for (texts, expected, outcome) in [
-            (case.matching, true, "matching"),
-            (case.other, false, "other"),
-        ] {
-            if !texts.is_empty() {
-                cases.push(Case {
-                    name: format!("{} `{}`, {outcome} texts", case.name, case.pattern),
-                    pattern: case.pattern.to_owned(),
-                    texts: texts.iter().copied().map(str::to_owned).collect(),
-                    expected,
-                    rounds: SHORT_TEXT_ROUNDS,
-                });
-            }
+        for (texts, expected) in case.groups() {
+            let outcome = if expected { "matching" } else { "other" };
+            cases.push(Case {
+                name: format!("{} `{}`, {outcome} texts", case.name, case.pattern),
+                pattern: case.pattern.to_owned(),
+                texts: texts.iter().copied().map(str::to_owned).collect(),
+                expected,
+                rounds: SHORT_TEXT_ROUNDS,
+            });
         }
     }
     for case in repeated_literal_cases::CASES {

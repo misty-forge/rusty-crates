@@ -17,11 +17,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut args = env::args().skip(1);
     let task = args.next().ok_or("expected a recipe command")?;
     // Just passes the recipe name before its positional arguments.
-    args.next();
-    if task == "perf-gate" {
-        return perf_gate::new(args).run();
-    }
-    let package = args.next();
+    let package = args.nth(1);
     match task.as_str() {
         "setup" => {
             CargoTool::install_all()?;
@@ -51,6 +47,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             CargoTool::LLVM_COV.ensure_installed()?;
             coverage::new().run()
         }
+        "perf-gate" => perf_gate::new(package.into_iter().chain(args)).run(),
         "semver" => {
             let package = package.ok_or("expected a package name")?;
             CargoTool::SEMVER_CHECKS.ensure_installed()?;

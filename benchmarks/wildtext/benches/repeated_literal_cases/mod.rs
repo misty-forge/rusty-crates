@@ -2,8 +2,8 @@
 //! `*`, a run of `a`s and `?b` against a longer run of `a`s, which doesn't match.
 
 pub(crate) struct Case {
-    pub(crate) text_len: usize,
-    pub(crate) literal_len: usize,
+    text_len: usize,
+    literal_len: usize,
 }
 
 impl Case {
