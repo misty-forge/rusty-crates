@@ -38,14 +38,18 @@ jobs:
         env:
           REPORT_ONLY: ${{ contains(github.event.pull_request.labels.*.name, 'perf-regression-accepted') && '1' || '' }}
         run: |
-          uv run --script .github/scripts/perf-gate.py --base "$BASE" --markdown perf-gate.md ${REPORT_ONLY:+--report-only}
+          uv run --script .github/scripts/perf-gate.py --base "$BASE" --markdown "$RUNNER_TEMP/perf-gate.md" ${REPORT_ONLY:+--report-only}
       # Also when the check fails, unless it failed without a report.
       - id: report
-        if: ${{ !cancelled() && hashFiles('perf-gate.md') != '' }}
+        if: ${{ !cancelled() }}
         run: |
-          cat perf-gate.md >> "$GITHUB_STEP_SUMMARY"
+          report=$RUNNER_TEMP/perf-gate.md
+          if [[ ! -s "$report" ]]; then
+            exit 0
+          fi
+          cat "$report" >> "$GITHUB_STEP_SUMMARY"
           delimiter=$(uuidgen)
-          { echo "report<<$delimiter"; cat perf-gate.md; echo "$delimiter"; } >> "$GITHUB_OUTPUT"
+          { echo "report<<$delimiter"; cat "$report"; echo "$delimiter"; } >> "$GITHUB_OUTPUT"
 
   # Apart from the measurement, so that the code of the pull request never runs with a token that can write.
   comment:
@@ -69,6 +73,12 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set -o pipefail
+          # A rerun for an earlier commit must not replace the report of the current one.
+          current=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .head.sha)
+          if [[ "$current" != "$HEAD" ]]; then
+            echo "Skipped: $HEAD is no longer the head of the pull request."
+            exit 0
+          fi
           marker='<!-- perf-gate -->'
           id=$(gh api --paginate "$ISSUES/$PR/comments" --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | sed -n 1p)
           # Without an affected crate, only a comment that an earlier commit left needs an update.
