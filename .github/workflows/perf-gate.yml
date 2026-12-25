@@ -38,8 +38,9 @@ jobs:
     env:
       # The first parent of the merge commit is the base it is compared with.
       BASE: HEAD^1
-      # Named by architecture, as the reports are downloaded to the same directory.
-      REPORT: perf-gate-${{ matrix.arch }}.md
+      REPORT: report.md
+      # Named by architecture, as the counts are downloaded to the same directory.
+      COUNTS: ${{ matrix.arch }}.json
     steps:
       - uses: actions/checkout@v7
         with:
@@ -67,23 +68,50 @@ jobs:
         env:
           REPORT_ONLY: ${{ steps.label.outputs.accepted == 'true' && '1' || '' }}
         run: |
-          uv run --script .github/scripts/perf-gate.py --base "$BASE" --markdown "$RUNNER_TEMP/$REPORT" ${REPORT_ONLY:+--report-only}
-      # Also when the check fails or times out. Without a report, an empty file replaces that of an earlier attempt.
+          uv run --script .github/scripts/perf-gate.py --base "$BASE" --markdown "$RUNNER_TEMP/$REPORT" --json "$RUNNER_TEMP/$COUNTS" ${REPORT_ONLY:+--report-only}
+      # Also when the check fails or times out. Without counts, an empty file replaces that of an earlier attempt.
       - name: Show the report
         if: always()
         run: |
-          touch "$RUNNER_TEMP/$REPORT"
+          touch "$RUNNER_TEMP/$REPORT" "$RUNNER_TEMP/$COUNTS"
           cat "$RUNNER_TEMP/$REPORT" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: perf-gate-${{ matrix.arch }}
-          path: ${{ runner.temp }}/${{ env.REPORT }}
+          path: ${{ runner.temp }}/${{ env.COUNTS }}
+          overwrite: true
+
+  # Joins the counts of all architectures. It runs the code of the pull request, so its token can't write.
+  report:
+    needs: perf-gate
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: perf-gate-*
+          path: counts
+          # Otherwise, the paths depend on the number of artifacts.
+          merge-multiple: true
+      - env:
+          GATE_FAILED: ${{ needs.perf-gate.result != 'success' && '1' || '' }}
+        run: |
+          uv run --script .github/scripts/perf-gate.py ${GATE_FAILED:+--gate-failed} --summarize counts/x86_64.json counts/aarch64.json > comment.md
+          cat comment.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: comment
+          path: comment.md
           overwrite: true
 
   # Apart from the measurement, so that the code of the pull request never runs with a token that can write.
   comment:
-    needs: perf-gate
+    needs: [perf-gate, report]
     # The token of a pull request from a fork can't comment.
     if: ${{ !cancelled() && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
@@ -95,17 +123,14 @@ jobs:
         # The comment must not keep the verdict of an earlier commit.
         continue-on-error: true
         with:
-          pattern: perf-gate-*
-          path: reports
-          # Otherwise, the paths depend on the number of artifacts.
-          merge-multiple: true
+          name: comment
       - name: Create or update the comment
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUES: repos/${{ github.repository }}/issues
           PR: ${{ github.event.pull_request.number }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          RESULTS: ${{ needs.perf-gate.result }} ${{ steps.download.outcome }}
+          RESULTS: ${{ needs.report.result }} ${{ steps.download.outcome }}
           CRATES: ${{ needs.perf-gate.outputs.crates }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
@@ -122,16 +147,14 @@ jobs:
           if [[ -z "$id" && -z "$CRATES" ]]; then
             exit 0
           fi
-          body=$marker
-          for report in reports/*.md; do
-            if [[ -s "$report" ]]; then
-              body+=$'\n'$(cat "$report")$'\n'
-            fi
-          done
-          if [[ "$RESULTS" != "success success" ]]; then
-            body+=$'\n'"❌ The performance gate failed or a report is missing, see [the run]($RUN)."$'\n'
+          body=$marker$'\n'
+          # A report of an earlier attempt can be left when that of this one failed.
+          if [[ "$RESULTS" == "success success" ]]; then
+            body+=$(cat comment.md)
+          else
+            body+="❌ The report of the performance gate is missing."
           fi
-          body+=$'\n'"Measured at $HEAD."
+          body+=$'\n\n'"Measured at $HEAD, see [the run]($RUN)."
           if [[ -n "$id" ]]; then
             gh api --silent --method PATCH "$ISSUES/comments/$id" --raw-field body="$body"
           else
