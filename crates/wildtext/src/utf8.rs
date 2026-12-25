@@ -25,3 +25,10 @@ const UTF8_CHAR_WIDTH: &[u8; 256] = &[
 pub(super) const fn utf8_char_width(b: u8) -> usize {
     UTF8_CHAR_WIDTH[b as usize] as usize
 }
+
+/// Tells whether the byte continues a UTF-8 character rather than starting one.
+#[must_use]
+#[inline]
+pub(super) const fn is_utf8_continuation(b: u8) -> bool {
+    b & 0xC0 == 0x80
+}

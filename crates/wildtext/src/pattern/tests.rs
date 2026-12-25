@@ -6,6 +6,20 @@ fn pattern(s: &str) -> Pattern {
     Pattern::new(s)
 }
 
+/// Returns the wildcards and the literal of each part of the pattern, starting with the prefix, if any.
+fn parts(pattern: &Pattern) -> Vec<(WildSpec, &str)> {
+    let prefix = &pattern.literals[..pattern.prefix_len];
+    let segments = pattern
+        .segments
+        .iter()
+        .map(|segment| (segment.wild, &pattern.literals[segment.literal.clone()]));
+    (!prefix.is_empty())
+        .then_some((WildSpec::default(), prefix))
+        .into_iter()
+        .chain(segments)
+        .collect()
+}
+
 fn matches(pattern: &str, text: &str) -> bool {
     Pattern::new(pattern).matches(text)
 }
@@ -13,177 +27,190 @@ fn matches(pattern: &str, text: &str) -> bool {
 #[test]
 fn test_pattern_parsing_literal() {
     let p = pattern("hello");
-    assert_eq!(p.segments.len(), 1);
+    let p = parts(&p);
+    assert_eq!(p.len(), 1);
     assert_eq!(
-        p.segments[0].wild,
+        p[0].0,
         WildSpec {
             many: false,
             min: 0
         }
     );
-    assert_eq!(p.segments[0].text, "hello");
+    assert_eq!(p[0].1, "hello");
 }
 
 #[test]
 fn test_pattern_parsing_single_asterisk() {
     let p = pattern("*");
-    assert_eq!(p.segments.len(), 1);
-    assert_eq!(p.segments[0].wild, WildSpec { many: true, min: 0 });
-    assert_eq!(p.segments[0].text, "");
+    let p = parts(&p);
+    assert_eq!(p.len(), 1);
+    assert_eq!(p[0].0, WildSpec { many: true, min: 0 });
+    assert_eq!(p[0].1, "");
 }
 
 #[test]
 fn test_pattern_parsing_multiple_asterisks() {
     let p = pattern("***");
-    assert_eq!(p.segments.len(), 1);
-    assert_eq!(p.segments[0].wild, WildSpec { many: true, min: 0 });
-    assert_eq!(p.segments[0].text, "");
+    let p = parts(&p);
+    assert_eq!(p.len(), 1);
+    assert_eq!(p[0].0, WildSpec { many: true, min: 0 });
+    assert_eq!(p[0].1, "");
 }
 
 #[test]
 fn test_pattern_parsing_single_question() {
     let p = pattern("?");
-    assert_eq!(p.segments.len(), 1);
+    let p = parts(&p);
+    assert_eq!(p.len(), 1);
     assert_eq!(
-        p.segments[0].wild,
+        p[0].0,
         WildSpec {
             many: false,
             min: 1
         }
     );
-    assert_eq!(p.segments[0].text, "");
+    assert_eq!(p[0].1, "");
 }
 
 #[test]
 fn test_pattern_parsing_multiple_questions() {
     let p = pattern("???");
-    assert_eq!(p.segments.len(), 1);
+    let p = parts(&p);
+    assert_eq!(p.len(), 1);
     assert_eq!(
-        p.segments[0].wild,
+        p[0].0,
         WildSpec {
             many: false,
             min: 3
         }
     );
-    assert_eq!(p.segments[0].text, "");
+    assert_eq!(p[0].1, "");
 }
 
 #[test]
 fn test_pattern_parsing_mixed_wildcards() {
     let p = pattern("?*?");
-    assert_eq!(p.segments.len(), 1);
-    assert_eq!(p.segments[0].wild, WildSpec { many: true, min: 2 });
-    assert_eq!(p.segments[0].text, "");
+    let p = parts(&p);
+    assert_eq!(p.len(), 1);
+    assert_eq!(p[0].0, WildSpec { many: true, min: 2 });
+    assert_eq!(p[0].1, "");
 }
 
 #[test]
 fn test_pattern_parsing_text_with_asterisk() {
     let p = pattern("foo*bar");
-    assert_eq!(p.segments.len(), 2);
+    let p = parts(&p);
+    assert_eq!(p.len(), 2);
     assert_eq!(
-        p.segments[0].wild,
+        p[0].0,
         WildSpec {
             many: false,
             min: 0
         }
     );
-    assert_eq!(p.segments[0].text, "foo");
-    assert_eq!(p.segments[1].wild, WildSpec { many: true, min: 0 });
-    assert_eq!(p.segments[1].text, "bar");
+    assert_eq!(p[0].1, "foo");
+    assert_eq!(p[1].0, WildSpec { many: true, min: 0 });
+    assert_eq!(p[1].1, "bar");
 }
 
 #[test]
 fn test_pattern_parsing_text_with_question() {
     let p = pattern("foo?bar");
-    assert_eq!(p.segments.len(), 2);
+    let p = parts(&p);
+    assert_eq!(p.len(), 2);
     assert_eq!(
-        p.segments[0].wild,
+        p[0].0,
         WildSpec {
             many: false,
             min: 0
         }
     );
-    assert_eq!(p.segments[0].text, "foo");
+    assert_eq!(p[0].1, "foo");
     assert_eq!(
-        p.segments[1].wild,
+        p[1].0,
         WildSpec {
             many: false,
             min: 1
         }
     );
-    assert_eq!(p.segments[1].text, "bar");
+    assert_eq!(p[1].1, "bar");
 }
 
 #[test]
 fn test_pattern_parsing_escaped_asterisk() {
     let p = pattern(r"foo\*bar");
-    assert_eq!(p.segments.len(), 1);
+    let p = parts(&p);
+    assert_eq!(p.len(), 1);
     assert_eq!(
-        p.segments[0].wild,
+        p[0].0,
         WildSpec {
             many: false,
             min: 0
         }
     );
-    assert_eq!(p.segments[0].text, "foo*bar");
+    assert_eq!(p[0].1, "foo*bar");
 }
 
 #[test]
 fn test_pattern_parsing_escaped_question() {
     let p = pattern(r"foo\?bar");
-    assert_eq!(p.segments.len(), 1);
+    let p = parts(&p);
+    assert_eq!(p.len(), 1);
     assert_eq!(
-        p.segments[0].wild,
+        p[0].0,
         WildSpec {
             many: false,
             min: 0
         }
     );
-    assert_eq!(p.segments[0].text, "foo?bar");
+    assert_eq!(p[0].1, "foo?bar");
 }
 
 #[test]
 fn test_pattern_parsing_escaped_backslash() {
     let p = pattern(r"foo\\bar");
-    assert_eq!(p.segments.len(), 1);
+    let p = parts(&p);
+    assert_eq!(p.len(), 1);
     assert_eq!(
-        p.segments[0].wild,
+        p[0].0,
         WildSpec {
             many: false,
             min: 0
         }
     );
-    assert_eq!(p.segments[0].text, r"foo\bar");
+    assert_eq!(p[0].1, r"foo\bar");
 }
 
 #[test]
 fn test_pattern_parsing_trailing_backslash() {
     let p = pattern(r"foo\");
-    assert_eq!(p.segments.len(), 1);
+    let p = parts(&p);
+    assert_eq!(p.len(), 1);
     assert_eq!(
-        p.segments[0].wild,
+        p[0].0,
         WildSpec {
             many: false,
             min: 0
         }
     );
-    assert_eq!(p.segments[0].text, r"foo\");
+    assert_eq!(p[0].1, r"foo\");
 }
 
 #[test]
 fn test_pattern_parsing_trailing_backslash_after_wildcard() {
     let p = pattern(r"foo*\");
-    assert_eq!(p.segments.len(), 2);
+    let p = parts(&p);
+    assert_eq!(p.len(), 2);
     assert_eq!(
-        p.segments[0].wild,
+        p[0].0,
         WildSpec {
             many: false,
             min: 0
         }
     );
-    assert_eq!(p.segments[0].text, "foo");
-    assert_eq!(p.segments[1].wild, WildSpec { many: true, min: 0 });
-    assert_eq!(p.segments[1].text, r"\");
+    assert_eq!(p[0].1, "foo");
+    assert_eq!(p[1].0, WildSpec { many: true, min: 0 });
+    assert_eq!(p[1].1, r"\");
 }
 
 #[test]
@@ -198,25 +225,26 @@ fn test_trailing_backslash_matches() {
 #[test]
 fn test_pattern_parsing_complex() {
     let p = pattern(r"foo*bar??baz\*qux");
-    assert_eq!(p.segments.len(), 3);
+    let p = parts(&p);
+    assert_eq!(p.len(), 3);
     assert_eq!(
-        p.segments[0].wild,
+        p[0].0,
         WildSpec {
             many: false,
             min: 0
         }
     );
-    assert_eq!(p.segments[0].text, "foo");
-    assert_eq!(p.segments[1].wild, WildSpec { many: true, min: 0 });
-    assert_eq!(p.segments[1].text, "bar");
+    assert_eq!(p[0].1, "foo");
+    assert_eq!(p[1].0, WildSpec { many: true, min: 0 });
+    assert_eq!(p[1].1, "bar");
     assert_eq!(
-        p.segments[2].wild,
+        p[2].0,
         WildSpec {
             many: false,
             min: 2
         }
     );
-    assert_eq!(p.segments[2].text, "baz*qux");
+    assert_eq!(p[2].1, "baz*qux");
 }
 
 #[rstest]
@@ -805,4 +833,51 @@ fn test_several_stars_last_long_literal_repeated() {
     assert!(!pattern.matches(&format!("x{}", "a".repeat(80_000))));
     assert!(pattern.matches(&format!("x{}xb", "a".repeat(80_000))));
     assert!(!pattern.matches(&format!("{}xb", "a".repeat(80_000))));
+}
+
+/// Literals are compared differently depending on their length, so check that a difference
+/// in any byte is found for all lengths around the limits, before and after a star.
+#[test]
+fn test_literal_lengths() {
+    for len in 1..=40 {
+        let literal = "a".repeat(len);
+        for (pattern, prefix, suffix) in [
+            (literal.clone(), "", ""),
+            (format!("{literal}*"), "", "rest"),
+            (format!("{literal}?b"), "", "éb"),
+            (format!("?{literal}"), "é", ""),
+            (format!("b?{literal}"), "bé", ""),
+            (format!("?b?{literal}"), "ébé", ""),
+            (format!("*{literal}"), "rest", ""),
+            (format!("*{literal}?b"), "rest", "éb"),
+            (format!("*x{literal}*"), "rest-x", "rest"),
+        ] {
+            let text = |literal: &str| format!("{prefix}{literal}{suffix}");
+            assert!(matches(&pattern, &text(&literal)), "{pattern}");
+            for index in 0..len {
+                let mut other = literal.clone();
+                other.replace_range(index..=index, "-");
+                assert!(!matches(&pattern, &text(&other)), "{pattern}: {other}");
+            }
+            assert!(!matches(&pattern, &literal[1..]), "{pattern}");
+        }
+    }
+}
+
+#[test]
+fn test_default_matches_only_empty_text() {
+    assert!(Pattern::default().matches(""));
+    assert!(!Pattern::default().matches("a"));
+}
+
+#[rstest]
+#[case(r"\*\*\?", "**?", true)]
+#[case(r"\*\*\?", "abc", false)]
+#[case(r"a\\*b", r"a\xb", true)]
+#[case(r"a\\*b", r"a\x", false)]
+#[case(r"\é*", "été", true)]
+#[case(r"\\\", r"\\", true)]
+#[case(r"\\\", r"\", false)]
+fn test_escapes_in_sequence(#[case] pattern: &str, #[case] text: &str, #[case] expected: bool) {
+    assert_eq!(matches(pattern, text), expected);
 }
