@@ -11,7 +11,7 @@ mod short_text_cases;
 
 use std::hint::black_box;
 
-use common::median_call_ns;
+use common::{Benchmark, end_report, measure_interleaved};
 use instructions::median_call_instructions;
 use short_text_cases::{CASES, Case};
 use wildtext::Pattern;
@@ -20,44 +20,75 @@ use wildtext::Pattern;
 /// so that the cost of the measurement itself disappears.
 const ROUNDS: u32 = 100_000;
 
-/// Measures a pattern against texts with the same outcome and prints a row.
-fn measure(case: &Case, texts: &[&str], expected: bool) {
-    let pattern = Pattern::new(case.pattern);
-    for text in texts {
-        assert_eq!(pattern.matches(text), expected, "{}: {text}", case.pattern);
-    }
+/// A pattern with texts that have the same outcome.
+struct Group {
+    case: &'static Case,
+    pattern: Pattern,
+    texts: &'static [&'static str],
+    expected: bool,
+}
 
-    let run = || {
+impl Group {
+    /// Matches all texts [`ROUNDS`] times.
+    fn run(&self) {
         for _ in 0..ROUNDS {
-            for text in texts {
-                black_box(black_box(&pattern).matches(black_box(text)));
+            for text in self.texts {
+                black_box(black_box(&self.pattern).matches(black_box(text)));
             }
         }
-    };
-    let matches_per_call =
-        f64::from(ROUNDS) * f64::from(u32::try_from(texts.len()).expect("few texts"));
-    let instructions = median_call_instructions(run).map_or_else(
-        |_| "n/a".to_owned(),
-        |count| format!("{:.1}", count / matches_per_call),
-    );
-    let nanos = median_call_ns(run) / matches_per_call;
-    println!(
-        "| {} | `{}` | {} | {instructions} | {nanos:.2} |",
-        case.name,
-        case.pattern,
-        if expected { "yes" } else { "no" },
-    );
+    }
+
+    fn matches_per_run(&self) -> f64 {
+        f64::from(ROUNDS) * f64::from(u32::try_from(self.texts.len()).expect("few texts"))
+    }
+}
+
+/// Returns the groups of all cases after checking the result of each match.
+fn groups() -> Vec<Group> {
+    let mut groups = Vec::new();
+    for case in CASES {
+        for (texts, expected) in case.groups() {
+            let pattern = Pattern::new(case.pattern);
+            for text in texts {
+                assert_eq!(pattern.matches(text), expected, "{}: {text}", case.pattern);
+            }
+            groups.push(Group {
+                case,
+                pattern,
+                texts,
+                expected,
+            });
+        }
+    }
+    groups
 }
 
 fn main() {
     if let Err(error) = median_call_instructions(|| ()) {
         eprintln!("Instructions can't be counted here: {error}");
     }
+    let groups = groups();
+    let benchmarks = groups
+        .iter()
+        .map(|group| Benchmark::new(group.matches_per_run(), || group.run()))
+        .collect();
+    let timings = measure_interleaved(benchmarks);
+
     println!("| Case | Pattern | Texts match | Instructions | Match (ns) |");
     println!("| --- | --- | --- | ---: | ---: |");
-    for case in CASES {
-        for (texts, expected) in case.groups() {
-            measure(case, texts, expected);
-        }
+    for (group, timing) in groups.iter().zip(timings) {
+        let instructions = median_call_instructions(|| group.run()).map_or_else(
+            |_| "n/a".to_owned(),
+            |count| format!("{:.1}", count / group.matches_per_run()),
+        );
+        println!(
+            "| {} | `{}` | {} | {instructions} | {:.2} {} |",
+            group.case.name,
+            group.case.pattern,
+            if group.expected { "yes" } else { "no" },
+            timing.median,
+            timing.spread()
+        );
     }
+    end_report();
 }

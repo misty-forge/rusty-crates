@@ -18,78 +18,85 @@ assert!(!pattern.matches("report-2026.txt"));
 ## Benchmarks
 
 Matching is measured separately for texts that match the pattern and texts that
-don't. The best result in each scenario is in bold.
+don't. The best result in each scenario is in bold, together with those that are
+within the noise of it.
 
 With a simple pattern that ends in a star, `wildtext` matched a field name in
-3.5 ns, 3× as fast as the next fastest matcher in this run. It rejected one in
-2.9 ns, while `wildmatch` took 1.9 ns and `glob` 2.5 ns. With multiple stars, it
-was 1.6× as fast as the next fastest matcher on texts that don't match, and close
-to `globset` on texts that do. It was close to `wildmatch` on short ASCII
-patterns. With UTF-8 literals, `wildmatch` was slightly faster on texts that
-match, and `wildtext` on texts that don't. With a long literal after a star that
-the text repeats many times, `wildtext` took under 0.4 µs, while `glob` and
-`wildmatch` took from 6 to 57 ms.
+3.3 ns, faster than the other matchers. It rejected one in 2.6 ns, while
+`wildmatch` took 1.8 ns and `glob` 2.7 ns. With multiple stars, it was 1.5× as
+fast as the next fastest matcher on texts that don't match, and close to `globset`
+on texts that do. On short ASCII patterns, it was 1.3× as fast as `wildmatch` on
+texts that match, and slightly faster on texts that don't. With a long literal
+after a star that the text repeats many times, `wildtext` took under 0.4 µs, while
+`glob` and `wildmatch` took from 5 to 70 ms.
+
+The results of `wildmatch` on patterns with stars depend on how the compiler
+translates it in a given program. In another build of this benchmark, it was up to
+twice as fast as shown here: 6.3 ns on the matching texts of "Trailing star" and
+37.8 ns on those of "Multiple stars". It was then also the fastest on "UTF-8
+literals", with 14.7 ns on texts that match and 15.9 ns on texts that don't.
 
 Texts that match:
 
 | Scenario | Crate | Build (ns) | Match (ns) |
 | --- | --- | ---: | ---: |
-| Short ASCII | wildtext 0.1.3 | **49.2** | **5.0** |
-| Short ASCII | glob 0.3.4 | 183.3 | 9.6 |
-| Short ASCII | globset 0.4.22 | 4,882.4 | 15.0 |
-| Short ASCII | wildmatch 2.7.0 | 52.7 | 6.3 |
-| Trailing star | wildtext 0.1.3 | 22.8 | **3.5** |
-| Trailing star | glob 0.3.4 | 28.0 | 17.0 |
-| Trailing star | globset 0.4.22 | 3,686.5 | 15.8 |
-| Trailing star | wildmatch 2.7.0 | **9.0** | 10.8 |
-| Multiple stars | wildtext 0.1.3 | **58.0** | **29.0** |
-| Multiple stars | glob 0.3.4 | 210.7 | 112.6 |
-| Multiple stars | globset 0.4.22 | 6,641.8 | 32.4 |
-| Multiple stars | wildmatch 2.7.0 | 63.3 | 66.0 |
-| UTF-8 literals | wildtext 0.1.3 | 40.7 | 21.4 |
-| UTF-8 literals | glob 0.3.4 | 90.9 | 44.5 |
-| UTF-8 literals | globset 0.4.22 | 5,948.3 | 20.6 |
-| UTF-8 literals | wildmatch 2.7.0 | **31.6** | **18.6** |
-| Repeated ASCII literal | wildtext 0.1.3 | 1,218.6 | **388.6** |
-| Repeated ASCII literal | glob 0.3.4 | 2,305.9 | 42,832,895.5 |
-| Repeated ASCII literal | globset 0.4.22 | 72,375.0 | 25,495.9 |
-| Repeated ASCII literal | wildmatch 2.7.0 | **770.6** | 28,774,417.0 |
-| Repeated UTF-8 literal | wildtext 0.1.3 | 331.2 | **67.7** |
-| Repeated UTF-8 literal | glob 0.3.4 | 435.0 | 7,869,625.0 |
-| Repeated UTF-8 literal | globset 0.4.22 | 24,512.2 | 38,703.7 |
-| Repeated UTF-8 literal | wildmatch 2.7.0 | **129.6** | 5,936,417.0 |
+| Short ASCII | wildtext 0.1.3 | **37.7** | **4.8** |
+| Short ASCII | glob 0.3.4 | 135.3 | 10.1 |
+| Short ASCII | globset 0.4.22 | 4,297.0 | 15.7 |
+| Short ASCII | wildmatch 2.7.0 | 53.2 | 6.4 |
+| Trailing star | wildtext 0.1.3 | 22.5 | **3.3** |
+| Trailing star | glob 0.3.4 | 30.1 | 17.1 |
+| Trailing star | globset 0.4.22 | 3,370.3 | 16.1 |
+| Trailing star | wildmatch 2.7.0 | **8.9** | 10.8 |
+| Multiple stars | wildtext 0.1.3 | **59.3** | **29.5** |
+| Multiple stars | glob 0.3.4 | 189.0 | 128.7 |
+| Multiple stars | globset 0.4.22 | 6,367.3 | 31.2 |
+| Multiple stars | wildmatch 2.7.0 | 64.1 | 67.0 |
+| UTF-8 literals | wildtext 0.1.3 | 39.9 | 20.5 |
+| UTF-8 literals | glob 0.3.4 | 84.0 | 46.9 |
+| UTF-8 literals | globset 0.4.22 | 6,016.4 | 22.1 |
+| UTF-8 literals | wildmatch 2.7.0 | **33.6** | **19.5** |
+| Repeated ASCII literal | wildtext 0.1.3 | 1,221.3 | **388.2** |
+| Repeated ASCII literal | glob 0.3.4 | 2,372.7 | 52,167,354.0 |
+| Repeated ASCII literal | globset 0.4.22 | 75,190.1 | 26,638.0 |
+| Repeated ASCII literal | wildmatch 2.7.0 | **777.2** | 30,656,354.0 |
+| Repeated UTF-8 literal | wildtext 0.1.3 | 330.3 | **65.1** |
+| Repeated UTF-8 literal | glob 0.3.4 | 456.7 | 9,185,333.5 |
+| Repeated UTF-8 literal | globset 0.4.22 | 25,528.6 | 40,286.5 |
+| Repeated UTF-8 literal | wildmatch 2.7.0 | **140.8** | 5,158,083.5 |
 
 Texts that don't match:
 
 | Scenario | Crate | Match (ns) |
 | --- | --- | ---: |
 | Short ASCII | wildtext 0.1.3 | **4.5** |
-| Short ASCII | glob 0.3.4 | 7.8 |
-| Short ASCII | globset 0.4.22 | 12.0 |
-| Short ASCII | wildmatch 2.7.0 | 4.6 |
-| Trailing star | wildtext 0.1.3 | 2.9 |
-| Trailing star | glob 0.3.4 | 2.5 |
-| Trailing star | globset 0.4.22 | 13.0 |
-| Trailing star | wildmatch 2.7.0 | **1.9** |
-| Multiple stars | wildtext 0.1.3 | **24.3** |
-| Multiple stars | glob 0.3.4 | 121.7 |
-| Multiple stars | globset 0.4.22 | 38.1 |
-| Multiple stars | wildmatch 2.7.0 | 72.6 |
-| UTF-8 literals | wildtext 0.1.3 | **17.2** |
-| UTF-8 literals | glob 0.3.4 | 54.4 |
-| UTF-8 literals | globset 0.4.22 | 29.0 |
-| UTF-8 literals | wildmatch 2.7.0 | 23.2 |
-| Repeated ASCII literal | wildtext 0.1.3 | **392.2** |
-| Repeated ASCII literal | glob 0.3.4 | 57,089,208.5 |
-| Repeated ASCII literal | globset 0.4.22 | 30,041.7 |
-| Repeated ASCII literal | wildmatch 2.7.0 | 38,615,979.0 |
-| Repeated UTF-8 literal | wildtext 0.1.3 | **65.5** |
-| Repeated UTF-8 literal | glob 0.3.4 | 11,152,958.5 |
-| Repeated UTF-8 literal | globset 0.4.22 | 51,567.1 |
-| Repeated UTF-8 literal | wildmatch 2.7.0 | 7,906,854.5 |
+| Short ASCII | glob 0.3.4 | 8.2 |
+| Short ASCII | globset 0.4.22 | 11.9 |
+| Short ASCII | wildmatch 2.7.0 | 5.0 |
+| Trailing star | wildtext 0.1.3 | 2.6 |
+| Trailing star | glob 0.3.4 | 2.7 |
+| Trailing star | globset 0.4.22 | 13.6 |
+| Trailing star | wildmatch 2.7.0 | **1.8** |
+| Multiple stars | wildtext 0.1.3 | **24.1** |
+| Multiple stars | glob 0.3.4 | 142.1 |
+| Multiple stars | globset 0.4.22 | 37.5 |
+| Multiple stars | wildmatch 2.7.0 | 72.9 |
+| UTF-8 literals | wildtext 0.1.3 | **17.4** |
+| UTF-8 literals | glob 0.3.4 | 59.1 |
+| UTF-8 literals | globset 0.4.22 | 24.9 |
+| UTF-8 literals | wildmatch 2.7.0 | 23.5 |
+| Repeated ASCII literal | wildtext 0.1.3 | **388.6** |
+| Repeated ASCII literal | glob 0.3.4 | 69,429,937.5 |
+| Repeated ASCII literal | globset 0.4.22 | 31,287.1 |
+| Repeated ASCII literal | wildmatch 2.7.0 | 40,774,625.0 |
+| Repeated UTF-8 literal | wildtext 0.1.3 | **64.5** |
+| Repeated UTF-8 literal | glob 0.3.4 | 12,049,187.5 |
+| Repeated UTF-8 literal | globset 0.4.22 | 52,683.6 |
+| Repeated UTF-8 literal | wildmatch 2.7.0 | 6,798,416.5 |
 
 Measured on an Apple M5 Max with macOS 27.2.1 and Rust 1.100.1. Each number is
-the median of nine batches of about a millisecond, expressed per operation.
+the median of 51 batches of at least about a millisecond, expressed per operation.
+The batches of all cases take turns.
 Matching reuses a compiled pattern and alternates between two texts. The
 workloads use syntax shared by all four libraries. The repeated-literal workloads
 match a star, a run of 1,000 `a` or 100 `é` and `?b` against texts of up to

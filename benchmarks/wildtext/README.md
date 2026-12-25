@@ -3,13 +3,21 @@
 Benchmarks for the [`wildtext`](../../crates/wildtext) crate. Each one prints
 Markdown tables and checks the result of every match before measuring it.
 
+Each time is the median of 51 batches of at least about a millisecond. The batches
+of all cases take turns, so that a slow moment of the machine doesn't affect all
+samples of one case. The number after `±` is half of the distance between the
+quartiles, relative to the median. It doesn't cover differences between separate
+runs, which can be larger.
+
 ## comparison
 
 Compares `wildtext` with `glob`, `globset` and `wildmatch` on building a pattern
 and on matching with it, separately for texts that match and texts that don't. The
-best result in each scenario is in bold. The tables in the
+best result in each scenario is in bold, together with those that are within the
+noise of it. The tables in the
 [crate's README](../../crates/wildtext/README.md#benchmarks) come from this
-benchmark, with crate versions and thousands separators added.
+benchmark, with crate versions and thousands separators added and the spread
+removed.
 
 ```sh
 just bench wildtext comparison
