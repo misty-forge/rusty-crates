@@ -39,7 +39,7 @@ Put a crate's benchmarks in `benchmarks/<name>/`, a private workspace member nam
 
 ## Performance gate
 
-The `perf-gate` check compares the number of instructions that a pull request executes with that of its base, and fails if any case grows by more than the threshold or becomes too slow to measure. The `--threshold` option in `just perf-gate --help` shows its default, which CI uses. It measures only the crates that the pull request affects, through their code, workload, dependencies or toolchain. The job summary lists the counts of each case. If a slowdown is intended, explain it in the pull request and add the `perf-regression-accepted` label. The check then reports the slowdown without failing.
+The `perf-gate` check compares the number of instructions that a pull request executes with that of its base, and fails if any case grows by more than the threshold or becomes too slow to measure. A crate sets its threshold in percent with `threshold` in `benchmarks/<name>/perf-gate.toml`. Without it, the default that `just perf-gate --help` shows applies. It measures only the crates that the pull request affects, through their code, workload, dependencies or toolchain. The job summary lists the counts of each case. If a slowdown is intended, explain it in the pull request and add the `perf-regression-accepted` label. The check then reports the slowdown without failing.
 
 Run `just perf-gate` to make the same comparison locally with the commit where your branch forked from `origin/main`. It includes uncommitted changes. It needs uv, and also Valgrind on Linux or a running Docker elsewhere. Pass `--base <revision>` to compare with another commit and `--help` to see the other options.
 

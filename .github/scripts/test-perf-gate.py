@@ -19,7 +19,7 @@ from typing import Any, override
 SCRIPT = Path(__file__).with_name("perf-gate.py")
 GATE = runpy.run_path(str(SCRIPT))
 Row = GATE["Row"]
-CRATE = GATE["Crate"]("one", "one-bench", "benchmarks/one", ("perf_gate",))
+CRATE = GATE["Crate"]("one", "one-bench", "benchmarks/one", ("perf_gate",), 1.0)
 DIRECTORIES = {"one": "crates/one", "one-bench": "benchmarks/one", "two": "crates/two", "sibling": "crates/sibling"}
 
 
@@ -92,20 +92,20 @@ class ReportTest(unittest.TestCase):
 
     def test_threshold(self) -> None:
         """Fail only above the threshold, and never for a new case."""
-        self.assertFalse(Row("one", "a", 1000, 1010).exceeds(1.0))
-        self.assertTrue(Row("one", "a", 1000, 1011).exceeds(1.0))
-        self.assertFalse(Row("one", "a", None, 1011).exceeds(1.0))
+        self.assertFalse(Row("one", "a", 1000, 1010, 1.0).exceeds())
+        self.assertTrue(Row("one", "a", 1000, 1011, 1.0).exceeds())
+        self.assertFalse(Row("one", "a", None, 1011, 1.0).exceeds())
 
     def test_report(self) -> None:
         """Name the label for a failure, and tell when nothing was compared."""
-        rows = [Row("one", "a|b", 1000, 1100), Row("one", "c", 1000, 500), Row("one", "d", None, 5)]
-        text = GATE["render"](rows, "abc", 1.0, report_only=False)
+        rows = [Row("one", "a|b", 1000, 1100, 1.0), Row("one", "c", 1000, 500, 1.0), Row("one", "d", None, 5, 1.0)]
+        text = GATE["render"](rows, "abc", report_only=False)
         self.assertIn("1 of 3 cases exceed", text)
         self.assertIn("perf-regression-accepted", text)
-        self.assertIn(r"| one | a\|b | 1,000 | 1,100 | +10.00% | ❌ |", text)
-        self.assertIn("| one | d |  | 5 | new |  |", text)
-        self.assertIn("Reported only", GATE["render"](rows, "abc", 1.0, report_only=True))
-        self.assertNotIn("✅", GATE["render"](rows[2:], "abc", 1.0, report_only=False))
+        self.assertIn(r"| one | a\|b | 1,000 | 1,100 | +10.00% | 1% | ❌ |", text)
+        self.assertIn("| one | d |  | 5 | new | 1% |  |", text)
+        self.assertIn("Reported only", GATE["render"](rows, "abc", report_only=True))
+        self.assertNotIn("✅", GATE["render"](rows[2:], "abc", report_only=False))
 
 
 # Stand-ins for the tools, where a crate and its workload are shell code that prints an instruction count.
@@ -214,7 +214,7 @@ class GateTest(unittest.TestCase):
         """Fail for a slowdown unless it is only reported."""
         slower = self.compare("", "COUNT=1100\n")
         self.assertEqual(slower.returncode, 1, slower.stderr)
-        self.assertIn("| one | case | 1,000 | 1,100 | +10.00% | ❌ |", slower.stdout)
+        self.assertIn("| one | case | 1,000 | 1,100 | +10.00% | 1% | ❌ |", slower.stdout)
 
     def test_exit_status_of_a_report(self) -> None:
         """Pass with the same slowdown when it is only reported."""
@@ -226,6 +226,37 @@ class GateTest(unittest.TestCase):
         """Pass within the threshold."""
         self.assertEqual(self.compare("", "COUNT=1010\n").returncode, 0)
 
+    def compare_configured(self, count: int, *options: str) -> subprocess.CompletedProcess[str]:
+        """Compare a count with the default one under a configured threshold."""
+        self.write("benchmarks/one/perf-gate.toml", "threshold = 5\n")
+        return self.compare("", f"COUNT={count}\n", *options)
+
+    def test_within_the_configured_threshold(self) -> None:
+        """Pass up to the threshold of the benchmark package."""
+        result = self.compare_configured(1050)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("| +5.00% | 5% |  |", result.stdout)
+
+    def test_above_the_configured_threshold(self) -> None:
+        """Fail above the threshold of the benchmark package."""
+        result = self.compare_configured(1051)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("| +5.10% | 5% | ❌ |", result.stdout)
+
+    def test_threshold_option_overrides_the_configuration(self) -> None:
+        """Let a local run try another threshold."""
+        result = self.compare_configured(1050, "--threshold=2")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("| +5.00% | 2% | ❌ |", result.stdout)
+
+    def test_invalid_configuration_is_an_error(self) -> None:
+        """Don't fall back to the default for a misspelled or invalid setting."""
+        for config in ("treshold = 5", 'threshold = "5"', "threshold = -1", "threshold = nan", "threshold = true"):
+            with self.subTest(config), tempfile.TemporaryDirectory() as tmp:
+                (Path(tmp) / "perf-gate.toml").write_text(config, encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    GATE["read_threshold"](Path(tmp))
+
     def test_unaffected(self) -> None:
         """Measure nothing without a change."""
         result = self.compare("", "")
@@ -236,13 +267,13 @@ class GateTest(unittest.TestCase):
         """Report a case that takes too long instead of waiting for it."""
         result = self.compare("", "RUN='sleep 3'\n")
         self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("| one | case | 1,000 |  | too slow | ❌ |", result.stdout)
+        self.assertIn("| one | case | 1,000 |  | too slow | 1% | ❌ |", result.stdout)
 
     def assert_new(self, base: str) -> None:
         """Check that the case is reported as new against a version of the crate."""
         result = self.compare(base, "")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("| one | case |  | 1,000 | new |  |", result.stdout)
+        self.assertIn("| one | case |  | 1,000 | new | 1% |  |", result.stdout)
 
     def assert_stops(self, base: str) -> None:
         """Check that the gate gives no verdict against a version of the crate, even with a changed workload."""
