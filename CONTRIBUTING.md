@@ -33,6 +33,10 @@ Install [uv](https://docs.astral.sh/uv/getting-started/installation/) to run the
 
 The coverage workflow runs Ruff lint and formatting checks, Pylint's `redefined-outer-name` check, and strict mypy using `pyproject.toml`. Run the same checks locally with `uv run --script .github/scripts/lint-python.py`. Pass `format` to format Python files or `fix` to apply Ruff's available fixes and format them.
 
+## Benchmarks
+
+Put a crate's benchmarks in `benchmarks/<name>/`, a private workspace member named `<name>-bench`, not in the crate itself. This keeps their dependencies out of the published crate and its minimum Rust version check. The package uses the development toolchain and declares no `rust-version`.
+
 ## Enable releases
 
 Maintainers should enable GitHub Actions PR creation, enable squash merging with PR titles, require passing checks on main and install Renovate for this repository. If GitHub requires approval to run CI for a bot PR, approve the run before merging.
