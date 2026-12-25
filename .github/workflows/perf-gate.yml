@@ -16,7 +16,7 @@ jobs:
     timeout-minutes: 30
     outputs:
       crates: ${{ steps.affected.outputs.crates }}
-      report: ${{ steps.report.outputs.artifact-id }}
+      report: ${{ steps.report.outputs.report }}
     env:
       # The first parent of the merge commit is the base it is compared with.
       BASE: HEAD^1
@@ -40,16 +40,12 @@ jobs:
         run: |
           uv run --script .github/scripts/perf-gate.py --base "$BASE" --markdown perf-gate.md ${REPORT_ONLY:+--report-only}
       # Also when the check fails, unless it failed without a report.
-      - name: Add the report to the job summary
-        if: ${{ !cancelled() && hashFiles('perf-gate.md') != '' }}
-        run: cat perf-gate.md >> "$GITHUB_STEP_SUMMARY"
       - id: report
         if: ${{ !cancelled() && hashFiles('perf-gate.md') != '' }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: perf-gate-${{ github.run_attempt }}
-          path: perf-gate.md
-          retention-days: 1
+        run: |
+          cat perf-gate.md >> "$GITHUB_STEP_SUMMARY"
+          delimiter=$(uuidgen)
+          { echo "report<<$delimiter"; cat perf-gate.md; echo "$delimiter"; } >> "$GITHUB_OUTPUT"
 
   # Apart from the measurement, so that the code of the pull request never runs with a token that can write.
   comment:
@@ -62,27 +58,25 @@ jobs:
     permissions:
       pull-requests: write
     steps:
-      - uses: actions/download-artifact@v8
-        with:
-          artifact-ids: ${{ needs.perf-gate.outputs.report }}
       - name: Create or update the comment
         env:
           GH_TOKEN: ${{ github.token }}
-          COMMENTS: repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments
-          COMMENT: repos/${{ github.repository }}/issues/comments
+          ISSUES: repos/${{ github.repository }}/issues
+          PR: ${{ github.event.pull_request.number }}
+          REPORT: ${{ needs.perf-gate.outputs.report }}
           CRATES: ${{ needs.perf-gate.outputs.crates }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set -o pipefail
           marker='<!-- perf-gate -->'
-          id=$(gh api --paginate "$COMMENTS" --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | sed -n 1p)
+          id=$(gh api --paginate "$ISSUES/$PR/comments" --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | sed -n 1p)
           # Without an affected crate, only a comment that an earlier commit left needs an update.
           if [[ -z "$id" && -z "$CRATES" ]]; then
             exit 0
           fi
-          body=$(printf '%s\n' "$marker"; cat perf-gate.md; printf '\nMeasured at %s.\n' "$HEAD")
+          body=$(printf '%s\n%s\n\nMeasured at %s.\n' "$marker" "$REPORT" "$HEAD")
           if [[ -n "$id" ]]; then
-            gh api --silent --method PATCH "$COMMENT/$id" --raw-field body="$body"
+            gh api --silent --method PATCH "$ISSUES/comments/$id" --raw-field body="$body"
           else
-            gh api --silent --method POST "$COMMENTS" --raw-field body="$body"
+            gh api --silent --method POST "$ISSUES/$PR/comments" --raw-field body="$body"
           fi

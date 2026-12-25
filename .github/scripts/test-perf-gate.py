@@ -92,20 +92,20 @@ class ReportTest(unittest.TestCase):
 
     def test_threshold(self) -> None:
         """Fail only above the threshold, and never for a new case."""
-        self.assertFalse(Row("one", "a", 1000, 1010, 1.0).exceeds())
-        self.assertTrue(Row("one", "a", 1000, 1011, 1.0).exceeds())
-        self.assertFalse(Row("one", "a", None, 1011, 1.0).exceeds())
+        self.assertFalse(Row("one", "a", 1000, 1010).exceeds(1.0))
+        self.assertTrue(Row("one", "a", 1000, 1011).exceeds(1.0))
+        self.assertFalse(Row("one", "a", None, 1011).exceeds(1.0))
 
     def test_report(self) -> None:
         """Name the label for a failure, and tell when nothing was compared."""
-        rows = [Row("one", "a|b", 1000, 1100, 1.0), Row("one", "c", 1000, 500, 1.0), Row("one", "d", None, 5, 1.0)]
-        text = GATE["render"](rows, "abc", report_only=False)
+        rows = [Row("one", "a|b", 1000, 1100), Row("one", "c", 1000, 500), Row("one", "d", None, 5)]
+        text = GATE["render"](rows, "abc", {"one": 1.0}, report_only=False)
         self.assertIn("1 of 3 cases exceed", text)
         self.assertIn("perf-regression-accepted", text)
         self.assertIn(r"| one | a\|b | 1,000 | 1,100 | +10.00% | 1% | ❌ |", text)
         self.assertIn("| one | d |  | 5 | new | 1% |  |", text)
-        self.assertIn("Reported only", GATE["render"](rows, "abc", report_only=True))
-        self.assertNotIn("✅", GATE["render"](rows[2:], "abc", report_only=False))
+        self.assertIn("Reported only", GATE["render"](rows, "abc", {"one": 1.0}, report_only=True))
+        self.assertNotIn("✅", GATE["render"](rows[2:], "abc", {"one": 1.0}, report_only=False))
 
 
 # Stand-ins for the tools, where a crate and its workload are shell code that prints an instruction count.

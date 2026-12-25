@@ -32,7 +32,7 @@ import tempfile
 import tomllib
 from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
@@ -78,7 +78,6 @@ class Row:
     case: str
     base: int | None
     head: int | None
-    threshold: float
 
     def change(self) -> str:
         """Return the change from the base in percent."""
@@ -86,11 +85,11 @@ class Row:
             return "too slow"
         return "new" if self.base is None else f"{self.head / self.base - 1:+.2%}"
 
-    def exceeds(self) -> bool:
+    def exceeds(self, threshold: float) -> bool:
         """Check whether the count grew by more than the threshold in percent, or beyond what can be measured."""
         if self.base is None:
             return False
-        return self.head is None or self.head > self.base * (1 + self.threshold / 100)
+        return self.head is None or self.head > self.base * (1 + threshold / 100)
 
 
 # --- selection
@@ -354,7 +353,7 @@ def measure(crates: list[Crate], head: Path, bases: Path) -> list[Row]:
                 base_counts = [pool.submit(base_instructions, base_exe, case) for case in cases]
                 head_counts = [pool.submit(instructions, head_exe, case) for case in cases]
                 rows += [
-                    Row(crate.name, case, base_count.result(), head_count.result(), crate.threshold)
+                    Row(crate.name, case, base_count.result(), head_count.result())
                     for case, base_count, head_count in zip(cases, base_counts, head_counts, strict=True)
                 ]
     return rows
@@ -381,12 +380,12 @@ def measure_in_docker(workdir: Path) -> list[Row]:
 # --- report
 
 
-def render(rows: list[Row], base: str, *, report_only: bool) -> str:
-    """Return the verdict and the counts as markdown."""
+def render(rows: list[Row], base: str, thresholds: dict[str, float], *, report_only: bool) -> str:
+    """Return the verdict by the threshold of each crate and the counts as markdown."""
     lines = ["## Performance gate", ""]
     if not rows:
         return "\n".join([*lines, "✅ No measured crate is affected.", ""])
-    failed = sum(row.exceeds() for row in rows)
+    failed = sum(row.exceeds(thresholds[row.crate]) for row in rows)
     new = sum(row.base is None for row in rows)
     if failed:
         verdict = f"{failed} of {len(rows)} cases exceed the base by more than the threshold"
@@ -404,23 +403,22 @@ def render(rows: list[Row], base: str, *, report_only: bool) -> str:
     ]
     for row in rows:
         base_count, head_count = ("" if count is None else f"{count:,}" for count in (row.base, row.head))
-        mark = "❌" if row.exceeds() else ""
+        threshold = thresholds[row.crate]
+        mark = "❌" if row.exceeds(threshold) else ""
         case = row.case.replace("|", r"\|")
         lines.append(
-            f"| {row.crate} | {case} | {base_count} | {head_count} | {row.change()} | {row.threshold:g}% | {mark} |"
+            f"| {row.crate} | {case} | {base_count} | {head_count} | {row.change()} | {threshold:g}% | {mark} |"
         )
     return "\n".join([*lines, ""])
 
 
-def finish(rows: list[Row], base: str, opts: argparse.Namespace) -> int:
+def finish(rows: list[Row], base: str, thresholds: dict[str, float], opts: argparse.Namespace) -> int:
     """Report the results and return the exit status."""
-    if opts.threshold is not None:
-        rows = [replace(row, threshold=opts.threshold) for row in rows]
-    text = render(rows, base, report_only=opts.report_only)
+    text = render(rows, base, thresholds, report_only=opts.report_only)
     print(text)
     if opts.markdown:
         opts.markdown.write_text(text, encoding="utf-8")
-    return int(not opts.report_only and any(row.exceeds() for row in rows))
+    return int(not opts.report_only and any(row.exceeds(thresholds[row.crate]) for row in rows))
 
 
 def threshold_option(text: str) -> float:
@@ -467,7 +465,7 @@ def main() -> int:
             print(*(crate.name for crate in crates), sep="\n")
             return 0
         if not crates:
-            return finish([], commit, opts)
+            return finish([], commit, {}, opts)
         for crate in crates:
             shutil.copytree(base, workdir / "bases" / crate.name)
         if shutil.which("valgrind"):
@@ -476,7 +474,8 @@ def main() -> int:
             rows = measure_in_docker(workdir)
         else:
             sys.exit("Install valgrind on Linux, or Docker elsewhere.")
-    return finish(rows, commit, opts)
+    thresholds = {crate.name: crate.threshold if opts.threshold is None else opts.threshold for crate in crates}
+    return finish(rows, commit, thresholds, opts)
 
 
 if __name__ == "__main__":
