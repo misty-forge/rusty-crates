@@ -12,6 +12,8 @@ pub(crate) fn new() -> Command {
         "--locked",
         "--exclude-from-report",
         "workspace-tasks",
+        "--exclude-from-report",
+        "workspace-catalog",
         "--lcov",
         "--output-path",
         REPORT,
