@@ -12,17 +12,34 @@ concurrency:
 jobs:
   # Every event evaluates the gate again: a skipped job would count as a success and hide an earlier failure.
   perf-gate:
-    runs-on: ubuntu-latest
+    strategy:
+      # A slowdown on one architecture must not hide the counts of the other.
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+            check: perf-gate
+          # Stands in for Apple silicon too, as Valgrind doesn't support macOS there.
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+            check: perf-gate (aarch64)
+    # The names of the checks to require. A single one that waits for both would start only after them,
+    # and leave the earlier verdict in place until then when a label changes.
+    name: ${{ matrix.check }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     permissions:
       contents: read
       pull-requests: read
     outputs:
+      # The same on each architecture.
       crates: ${{ steps.affected.outputs.crates }}
-      report: ${{ steps.report.outputs.report }}
     env:
       # The first parent of the merge commit is the base it is compared with.
       BASE: HEAD^1
+      # Named by architecture, as the reports are downloaded to the same directory.
+      REPORT: perf-gate-${{ matrix.arch }}.md
     steps:
       - uses: actions/checkout@v7
         with:
@@ -50,18 +67,19 @@ jobs:
         env:
           REPORT_ONLY: ${{ steps.label.outputs.accepted == 'true' && '1' || '' }}
         run: |
-          uv run --script .github/scripts/perf-gate.py --base "$BASE" --markdown "$RUNNER_TEMP/perf-gate.md" ${REPORT_ONLY:+--report-only}
-      # Also when the check fails, unless it failed without a report.
-      - id: report
-        if: ${{ !cancelled() }}
+          uv run --script .github/scripts/perf-gate.py --base "$BASE" --markdown "$RUNNER_TEMP/$REPORT" ${REPORT_ONLY:+--report-only}
+      # Also when the check fails or times out. Without a report, an empty file replaces that of an earlier attempt.
+      - name: Show the report
+        if: always()
         run: |
-          report=$RUNNER_TEMP/perf-gate.md
-          if [[ ! -s "$report" ]]; then
-            exit 0
-          fi
-          cat "$report" >> "$GITHUB_STEP_SUMMARY"
-          delimiter=$(uuidgen)
-          { echo "report<<$delimiter"; cat "$report"; echo "$delimiter"; } >> "$GITHUB_OUTPUT"
+          touch "$RUNNER_TEMP/$REPORT"
+          cat "$RUNNER_TEMP/$REPORT" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: perf-gate-${{ matrix.arch }}
+          path: ${{ runner.temp }}/${{ env.REPORT }}
+          overwrite: true
 
   # Apart from the measurement, so that the code of the pull request never runs with a token that can write.
   comment:
@@ -72,15 +90,22 @@ jobs:
     permissions:
       pull-requests: write
     steps:
+      - id: download
+        uses: actions/download-artifact@v8
+        # The comment must not keep the verdict of an earlier commit.
+        continue-on-error: true
+        with:
+          pattern: perf-gate-*
+          path: reports
+          # Otherwise, the paths depend on the number of artifacts.
+          merge-multiple: true
       - name: Create or update the comment
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUES: repos/${{ github.repository }}/issues
           PR: ${{ github.event.pull_request.number }}
-          # Without a report, the comment must not keep the verdict of an earlier commit.
-          REPORT: >-
-            ${{ needs.perf-gate.outputs.report || format('❌ The performance gate failed without a report, see [its run]({0}/{1}/actions/runs/{2}).',
-            github.server_url, github.repository, github.run_id) }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RESULTS: ${{ needs.perf-gate.result }} ${{ steps.download.outcome }}
           CRATES: ${{ needs.perf-gate.outputs.crates }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
@@ -97,7 +122,16 @@ jobs:
           if [[ -z "$id" && -z "$CRATES" ]]; then
             exit 0
           fi
-          body=$(printf '%s\n%s\n\nMeasured at %s.\n' "$marker" "$REPORT" "$HEAD")
+          body=$marker
+          for report in reports/*.md; do
+            if [[ -s "$report" ]]; then
+              body+=$'\n'$(cat "$report")$'\n'
+            fi
+          done
+          if [[ "$RESULTS" != "success success" ]]; then
+            body+=$'\n'"❌ The performance gate failed or a report is missing, see [the run]($RUN)."$'\n'
+          fi
+          body+=$'\n'"Measured at $HEAD."
           if [[ -n "$id" ]]; then
             gh api --silent --method PATCH "$ISSUES/comments/$id" --raw-field body="$body"
           else
