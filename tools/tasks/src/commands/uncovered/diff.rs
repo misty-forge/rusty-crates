@@ -1,6 +1,9 @@
 //! Finds the Rust lines that the working tree changes.
 
-use std::{collections::BTreeMap, error::Error, fs, ops::RangeInclusive, process::Command};
+use std::{
+    collections::BTreeMap, error::Error, fs, io, ops::RangeInclusive, process::Command,
+    time::SystemTime,
+};
 
 /// Changed line ranges by slash-separated path from the repository root.
 pub(super) type ChangedLines = BTreeMap<String, Vec<RangeInclusive<u32>>>;
@@ -9,14 +12,31 @@ pub(super) type ChangedLines = BTreeMap<String, Vec<RangeInclusive<u32>>>;
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Changes {
     pub(super) lines: ChangedLines,
-    /// Contents of the changed files in the order of `lines`, or `None` for an unreadable one.
-    pub(super) sources: Vec<Option<Vec<u8>>>,
+    /// Changed files in the order of `lines`, or `None` for an unreadable one.
+    pub(super) sources: Vec<Option<Source>>,
+}
+
+/// State of a source file, compared to notice edits.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Source {
+    /// Differs even when an edit has been undone, as by `git stash` and `git stash pop`.
+    pub(super) modified: SystemTime,
+    pub(super) contents: Vec<u8>,
+}
+
+impl Source {
+    fn read(path: &str) -> io::Result<Self> {
+        Ok(Self {
+            modified: fs::metadata(path)?.modified()?,
+            contents: fs::read(path)?,
+        })
+    }
 }
 
 /// Returns the changes since the merge base of `base` and `HEAD`, including untracked files.
 pub(super) fn changes(base: &str) -> Result<Changes, Box<dyn Error>> {
     let lines = changed_lines(base)?;
-    let sources = lines.keys().map(|path| fs::read(path).ok()).collect();
+    let sources = lines.keys().map(|path| Source::read(path).ok()).collect();
     Ok(Changes { lines, sources })
 }
 
