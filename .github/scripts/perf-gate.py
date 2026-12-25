@@ -393,6 +393,10 @@ def measure(crates: list[Crate], head: Path, bases: Path) -> list[Row]:
                 if not cases:
                     msg = f"{workload} of {crate.package} has no cases"
                     raise RuntimeError(msg)
+                known = [row.case for row in rows if row.crate == crate.name] + cases
+                if repeated := {case for case in cases if known.count(case) > 1}:
+                    msg = f"{crate.package} has several cases named {', '.join(sorted(repeated))}"
+                    raise RuntimeError(msg)
                 base_counts = [pool.submit(base_instructions, base_exe, case) for case in cases]
                 head_counts = [pool.submit(instructions, head_exe, case) for case in cases]
                 rows += [
@@ -519,11 +523,12 @@ def case_cell(report: Report, row: Row | None) -> str:
     return percent(change)
 
 
-def worst_mark(reports: list[Report], failed: list[Report]) -> str:
-    """Return the mark of all reports, given those with failures. A missing report is a failure too."""
+def worst_mark(reports: list[Report], failed: list[Report], rows: list[Row]) -> str:
+    """Return the mark of some rows, given the reports where they fail. A missing report is a failure too."""
     if not all(report.base for report in reports) or any(not report.report_only for report in failed):
         return "❌"
-    return "⚠️" if failed else "✅"
+    # Nothing passed if nothing was compared.
+    return "⚠️" if failed or (rows and all(row.base is None for row in rows)) else "✅"
 
 
 def headline(reports: list[Report], crate: str) -> str:
@@ -532,7 +537,7 @@ def headline(reports: list[Report], crate: str) -> str:
     cases = {row.case for row in rows}
     new = {row.case for row in rows if row.base is None}
     failed = [(report, len(found)) for report in reports if (found := report.failed(crate))]
-    mark = worst_mark(reports, [report for report, _ in failed])
+    mark = worst_mark(reports, [report for report, _ in failed], rows)
     limit = next(report.thresholds[crate] for report in reports if crate in report.thresholds)
     text = f"none of {len(cases)} cases is more than {limit:g}% slower"
     if failed:
@@ -540,6 +545,8 @@ def headline(reports: list[Report], crate: str) -> str:
         verb = "is" if count == 1 else "are"
         text = f"{count} of {len(cases)} cases {verb} more than {limit:g}% slower on {first.arch}"
         text += "".join(f", {count} on {report.arch}" for report, count in others)
+    elif all(row.base is None for row in rows):
+        text = "nothing was compared"
     if new:
         text += f" ({len(new)} new)"
     return f"{mark} <b>{crate}</b>: {text}"
@@ -570,12 +577,17 @@ def crate_details(reports: list[Report], crate: str, *, counts: bool) -> list[st
     return collapsed(headline(reports, crate), lines)
 
 
-def overall_verdict(reports: list[Report]) -> list[str]:
+def overall_verdict(reports: list[Report], *, gate_failed: bool) -> list[str]:
     """Return the heading and the verdict on all architectures."""
     missing = [report.arch for report in reports if not report.base]
     failed = [report for report in reports if any(report.failed(crate) for crate in report.thresholds)]
     rows = [row for report in reports for row in report.rows]
+    mark = worst_mark(reports, failed, rows)
     lines = []
+    if gate_failed and mark != "❌":
+        # A job that broke off can leave the counts of an earlier attempt.
+        mark = "❌"
+        lines += ["**The performance gate failed in this run**, so these counts can be from an earlier attempt.", ""]
     if missing:
         lines += [f"**No report from {' and '.join(missing)}.** The measurement failed or didn't finish.", ""]
     if any(not report.report_only for report in failed):
@@ -584,17 +596,18 @@ def overall_verdict(reports: list[Report]) -> list[str]:
         lines += ["**Some cases are slower than allowed, which the `perf-regression-accepted` label accepts.**", ""]
     elif any(row.base is not None for row in rows):
         lines += ["**No case is slower than allowed.**", ""]
-    elif rows:
-        lines += ["**All cases are new, so there is nothing to compare.**", ""]
-    elif not missing:
+    elif not rows and not missing:
         lines += ["No measured crate is affected.", ""]
-    return [f"## {worst_mark(reports, failed)} Performance gate", "", *lines]
+    if new := {(row.crate, row.case) for row in rows if row.base is None}:
+        total = len({(row.crate, row.case) for row in rows})
+        lines += [f"⚠️ {len(new)} of {total} cases couldn't be measured on the base and weren't compared.", ""]
+    return [f"## {mark} Performance gate", "", *lines]
 
 
-def summarize(reports: list[Report]) -> str:
+def summarize(reports: list[Report], *, gate_failed: bool = False) -> str:
     """Return one report on all architectures as markdown, with the details as far as they fit into a comment."""
     crates = list(dict.fromkeys(crate for report in reports for crate in report.thresholds))
-    head = overall_verdict(reports)
+    head = overall_verdict(reports, gate_failed=gate_failed)
     if crates:
         overview = [[crate, *(overview_cell(report, crate) for report in reports)] for crate in crates]
         head += table(["Crate", *(report.arch for report in reports)], ":---:", overview)
@@ -658,6 +671,7 @@ def parse_args() -> argparse.Namespace:
         metavar="FILE",
         help="only print one report on the results in these files, named <architecture>.json",
     )
+    parser.add_argument("--gate-failed", action="store_true", help="with --summarize, tell that a measuring job failed")
     parser.add_argument("--list-affected", action="store_true", help="only print the names of the affected crates")
     # The directory with the sources of both sides, when running in the container.
     parser.add_argument("--prepared", type=Path, help=argparse.SUPPRESS)
@@ -668,7 +682,7 @@ def main() -> int:
     """Run the gate and return the exit status."""
     opts = parse_args()
     if opts.summarize:
-        print(summarize([read_report(path) for path in opts.summarize]))
+        print(summarize([read_report(path) for path in opts.summarize], gate_failed=opts.gate_failed))
         return 0
     if opts.prepared:
         results = [asdict(row) for row in measure_prepared(opts.prepared)]

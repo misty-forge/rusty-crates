@@ -5,6 +5,7 @@
 # ///
 """Check how the performance gate selects crates, prepares the base and judges the counts."""
 
+import json
 import os
 import re
 import runpy
@@ -166,10 +167,28 @@ class SummaryTest(unittest.TestCase):
         text = self.summarize(self.report("x86_64", ("a", None, 5), ("b", 1000, 900)))
         self.assertIn("| one | ✅ **-10%** |", text)
         self.assertIn("(1 new)", text)
+        self.assertIn("⚠️ 1 of 2 cases couldn't be measured on the base", text)
         self.assertIn("| a | new |", text)
         only_new = self.summarize(self.report("x86_64", ("a", None, 5)))
         self.assertIn("| one | new |", only_new)
-        self.assertIn("nothing to compare", only_new)
+        self.assertTrue(only_new.startswith("## ⚠️ Performance gate\n"), only_new)
+        self.assertIn("⚠️ <b>one</b>: nothing was compared (1 new)", only_new)
+        self.assertNotIn("✅", only_new)
+
+    def test_counts_of_an_earlier_attempt(self) -> None:
+        """Don't pass when a measuring job failed but the counts show no reason."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "x86_64.json"
+            rows = [{"crate": "one", "case": "a", "base": 1000, "head": 1000}]
+            fields = {"arch": "x86_64", "base": "abc", "report_only": False, "thresholds": {"one": 1.0}, "rows": rows}
+            path.write_text(json.dumps(fields), encoding="utf-8")
+            text = subprocess.check_output(
+                [sys.executable, str(SCRIPT), "--gate-failed", f"--summarize={path}"], encoding="utf-8"
+            )
+        self.assertTrue(text.startswith("## ❌ Performance gate\n"), text)
+        self.assertIn("failed in this run", text)
+        slower = self.report("x86_64", ("a", 1000, 1200))
+        self.assertEqual(self.summarize(slower), GATE["summarize"]([slower], gate_failed=True))
 
     def test_missing_results(self) -> None:
         """Fail visibly when a measurement left an empty file or none."""
@@ -378,6 +397,15 @@ class GateTest(unittest.TestCase):
         """Don't pass a crate that is enabled but has nothing to measure."""
         self.write("benchmarks/one/Cargo.toml", '[package]\nname = "one-bench"\n')
         self.assertNotEqual(self.compare("", "COUNT=2000\n").returncode, 0)
+
+    def test_repeated_case_is_an_error(self) -> None:
+        """Don't let a case hide another one with its name in the report."""
+        self.write(
+            "benchmarks/one/benches/perf_gate.rs", 'if [ "$1" = --list ]; then echo a; echo a; else echo 1; fi\n'
+        )
+        result = self.compare("", "COUNT=2000\n")
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("several cases named a", result.stderr)
 
     def test_unaffected(self) -> None:
         """Measure nothing without a change."""

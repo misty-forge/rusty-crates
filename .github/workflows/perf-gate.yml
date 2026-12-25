@@ -93,15 +93,15 @@ jobs:
         with:
           enable-cache: false
       - uses: actions/download-artifact@v8
-        # The report tells which counts are missing.
-        continue-on-error: true
         with:
           pattern: perf-gate-*
           path: counts
           # Otherwise, the paths depend on the number of artifacts.
           merge-multiple: true
-      - run: |
-          uv run --script .github/scripts/perf-gate.py --summarize counts/x86_64.json counts/aarch64.json > comment.md
+      - env:
+          GATE_FAILED: ${{ needs.perf-gate.result != 'success' && '1' || '' }}
+        run: |
+          uv run --script .github/scripts/perf-gate.py ${GATE_FAILED:+--gate-failed} --summarize counts/x86_64.json counts/aarch64.json > comment.md
           cat comment.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         with:
