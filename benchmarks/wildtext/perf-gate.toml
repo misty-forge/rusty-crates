@@ -1,0 +1,2 @@
+# Matching a short text takes so few instructions that a single one more can exceed the default.
+threshold = 10
