@@ -156,6 +156,10 @@ def read_workspace(root: Path) -> tuple[list[Crate], dict[str, str]]:
         config = root / member / CONFIG
         if not config.is_file():
             continue
+        if not member.startswith("benchmarks/"):
+            # The base gets this package from the head, so the crate itself would be compared with itself.
+            msg = f"{CONFIG} belongs to a package in benchmarks, not to {member}"
+            raise ValueError(msg)
         workloads = tuple(b["name"] for b in manifest.get("bench", []) if WORKLOAD.fullmatch(b["name"]))
         if not workloads:
             msg = f"{member} has a {CONFIG} but no benchmark target named perf_gate"

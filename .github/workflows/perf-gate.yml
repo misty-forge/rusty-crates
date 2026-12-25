@@ -51,9 +51,7 @@ jobs:
   comment:
     needs: perf-gate
     # The token of a pull request from a fork can't comment.
-    if: >-
-      !cancelled() && needs.perf-gate.outputs.report != '' &&
-      github.event.pull_request.head.repo.full_name == github.repository
+    if: ${{ !cancelled() && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     permissions:
       pull-requests: write
@@ -63,7 +61,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ISSUES: repos/${{ github.repository }}/issues
           PR: ${{ github.event.pull_request.number }}
-          REPORT: ${{ needs.perf-gate.outputs.report }}
+          # Without a report, the comment must not keep the verdict of an earlier commit.
+          REPORT: >-
+            ${{ needs.perf-gate.outputs.report || format('❌ The performance gate failed without a report, see [its run]({0}/{1}/actions/runs/{2}).',
+            github.server_url, github.repository, github.run_id) }}
           CRATES: ${{ needs.perf-gate.outputs.crates }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |

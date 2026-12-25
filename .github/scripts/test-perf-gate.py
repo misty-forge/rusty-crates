@@ -266,6 +266,15 @@ class GateTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("No measured crate is affected", result.stdout)
 
+    def test_configuration_outside_benchmarks_is_an_error(self) -> None:
+        """Don't compare a crate with itself."""
+        (self.repo / "benchmarks/one/perf-gate.toml").unlink()
+        self.write("crates/one/perf-gate.toml", "")
+        self.write("crates/one/Cargo.toml", '[package]\nname = "one"\n[[bench]]\nname = "perf_gate"\n')
+        result = self.compare("", "COUNT=2000\n")
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertNotIn("## Performance gate", result.stdout)
+
     def test_enabled_crate_without_a_workload_is_an_error(self) -> None:
         """Don't pass a crate that is enabled but has nothing to measure."""
         self.write("benchmarks/one/Cargo.toml", '[package]\nname = "one-bench"\n')
