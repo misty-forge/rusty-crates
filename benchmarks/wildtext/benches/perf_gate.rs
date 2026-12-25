@@ -16,7 +16,7 @@ use wildtext::Pattern;
 const SHORT_TEXT_ROUNDS: u32 = 100_000;
 
 /// The number of times that a case matches its long text.
-const REPEATED_LITERAL_ROUNDS: u32 = 2_000;
+const REPEATED_LITERAL_ROUNDS: u32 = 100_000;
 
 /// The number of times that a case builds a simple pattern.
 const SIMPLE_BUILD_ROUNDS: u32 = 100_000;
