@@ -6,8 +6,18 @@ fn pattern(s: &str) -> Pattern {
     Pattern::new(s)
 }
 
-fn literal(pattern: &Pattern, segment: usize) -> &str {
-    &pattern.literals[pattern.segments[segment].literal.clone()]
+/// Returns the wildcards and the literal of each part of the pattern, starting with the prefix, if any.
+fn parts(pattern: &Pattern) -> Vec<(WildSpec, &str)> {
+    let prefix = &pattern.literals[..pattern.prefix_len];
+    let segments = pattern
+        .segments
+        .iter()
+        .map(|segment| (segment.wild, &pattern.literals[segment.literal.clone()]));
+    (!prefix.is_empty())
+        .then_some((WildSpec::default(), prefix))
+        .into_iter()
+        .chain(segments)
+        .collect()
 }
 
 fn matches(pattern: &str, text: &str) -> bool {
@@ -17,177 +27,190 @@ fn matches(pattern: &str, text: &str) -> bool {
 #[test]
 fn test_pattern_parsing_literal() {
     let p = pattern("hello");
-    assert_eq!(p.segments.len(), 1);
+    let p = parts(&p);
+    assert_eq!(p.len(), 1);
     assert_eq!(
-        p.segments[0].wild,
+        p[0].0,
         WildSpec {
             many: false,
             min: 0
         }
     );
-    assert_eq!(literal(&p, 0), "hello");
+    assert_eq!(p[0].1, "hello");
 }
 
 #[test]
 fn test_pattern_parsing_single_asterisk() {
     let p = pattern("*");
-    assert_eq!(p.segments.len(), 1);
-    assert_eq!(p.segments[0].wild, WildSpec { many: true, min: 0 });
-    assert_eq!(literal(&p, 0), "");
+    let p = parts(&p);
+    assert_eq!(p.len(), 1);
+    assert_eq!(p[0].0, WildSpec { many: true, min: 0 });
+    assert_eq!(p[0].1, "");
 }
 
 #[test]
 fn test_pattern_parsing_multiple_asterisks() {
     let p = pattern("***");
-    assert_eq!(p.segments.len(), 1);
-    assert_eq!(p.segments[0].wild, WildSpec { many: true, min: 0 });
-    assert_eq!(literal(&p, 0), "");
+    let p = parts(&p);
+    assert_eq!(p.len(), 1);
+    assert_eq!(p[0].0, WildSpec { many: true, min: 0 });
+    assert_eq!(p[0].1, "");
 }
 
 #[test]
 fn test_pattern_parsing_single_question() {
     let p = pattern("?");
-    assert_eq!(p.segments.len(), 1);
+    let p = parts(&p);
+    assert_eq!(p.len(), 1);
     assert_eq!(
-        p.segments[0].wild,
+        p[0].0,
         WildSpec {
             many: false,
             min: 1
         }
     );
-    assert_eq!(literal(&p, 0), "");
+    assert_eq!(p[0].1, "");
 }
 
 #[test]
 fn test_pattern_parsing_multiple_questions() {
     let p = pattern("???");
-    assert_eq!(p.segments.len(), 1);
+    let p = parts(&p);
+    assert_eq!(p.len(), 1);
     assert_eq!(
-        p.segments[0].wild,
+        p[0].0,
         WildSpec {
             many: false,
             min: 3
         }
     );
-    assert_eq!(literal(&p, 0), "");
+    assert_eq!(p[0].1, "");
 }
 
 #[test]
 fn test_pattern_parsing_mixed_wildcards() {
     let p = pattern("?*?");
-    assert_eq!(p.segments.len(), 1);
-    assert_eq!(p.segments[0].wild, WildSpec { many: true, min: 2 });
-    assert_eq!(literal(&p, 0), "");
+    let p = parts(&p);
+    assert_eq!(p.len(), 1);
+    assert_eq!(p[0].0, WildSpec { many: true, min: 2 });
+    assert_eq!(p[0].1, "");
 }
 
 #[test]
 fn test_pattern_parsing_text_with_asterisk() {
     let p = pattern("foo*bar");
-    assert_eq!(p.segments.len(), 2);
+    let p = parts(&p);
+    assert_eq!(p.len(), 2);
     assert_eq!(
-        p.segments[0].wild,
+        p[0].0,
         WildSpec {
             many: false,
             min: 0
         }
     );
-    assert_eq!(literal(&p, 0), "foo");
-    assert_eq!(p.segments[1].wild, WildSpec { many: true, min: 0 });
-    assert_eq!(literal(&p, 1), "bar");
+    assert_eq!(p[0].1, "foo");
+    assert_eq!(p[1].0, WildSpec { many: true, min: 0 });
+    assert_eq!(p[1].1, "bar");
 }
 
 #[test]
 fn test_pattern_parsing_text_with_question() {
     let p = pattern("foo?bar");
-    assert_eq!(p.segments.len(), 2);
+    let p = parts(&p);
+    assert_eq!(p.len(), 2);
     assert_eq!(
-        p.segments[0].wild,
+        p[0].0,
         WildSpec {
             many: false,
             min: 0
         }
     );
-    assert_eq!(literal(&p, 0), "foo");
+    assert_eq!(p[0].1, "foo");
     assert_eq!(
-        p.segments[1].wild,
+        p[1].0,
         WildSpec {
             many: false,
             min: 1
         }
     );
-    assert_eq!(literal(&p, 1), "bar");
+    assert_eq!(p[1].1, "bar");
 }
 
 #[test]
 fn test_pattern_parsing_escaped_asterisk() {
     let p = pattern(r"foo\*bar");
-    assert_eq!(p.segments.len(), 1);
+    let p = parts(&p);
+    assert_eq!(p.len(), 1);
     assert_eq!(
-        p.segments[0].wild,
+        p[0].0,
         WildSpec {
             many: false,
             min: 0
         }
     );
-    assert_eq!(literal(&p, 0), "foo*bar");
+    assert_eq!(p[0].1, "foo*bar");
 }
 
 #[test]
 fn test_pattern_parsing_escaped_question() {
     let p = pattern(r"foo\?bar");
-    assert_eq!(p.segments.len(), 1);
+    let p = parts(&p);
+    assert_eq!(p.len(), 1);
     assert_eq!(
-        p.segments[0].wild,
+        p[0].0,
         WildSpec {
             many: false,
             min: 0
         }
     );
-    assert_eq!(literal(&p, 0), "foo?bar");
+    assert_eq!(p[0].1, "foo?bar");
 }
 
 #[test]
 fn test_pattern_parsing_escaped_backslash() {
     let p = pattern(r"foo\\bar");
-    assert_eq!(p.segments.len(), 1);
+    let p = parts(&p);
+    assert_eq!(p.len(), 1);
     assert_eq!(
-        p.segments[0].wild,
+        p[0].0,
         WildSpec {
             many: false,
             min: 0
         }
     );
-    assert_eq!(literal(&p, 0), r"foo\bar");
+    assert_eq!(p[0].1, r"foo\bar");
 }
 
 #[test]
 fn test_pattern_parsing_trailing_backslash() {
     let p = pattern(r"foo\");
-    assert_eq!(p.segments.len(), 1);
+    let p = parts(&p);
+    assert_eq!(p.len(), 1);
     assert_eq!(
-        p.segments[0].wild,
+        p[0].0,
         WildSpec {
             many: false,
             min: 0
         }
     );
-    assert_eq!(literal(&p, 0), r"foo\");
+    assert_eq!(p[0].1, r"foo\");
 }
 
 #[test]
 fn test_pattern_parsing_trailing_backslash_after_wildcard() {
     let p = pattern(r"foo*\");
-    assert_eq!(p.segments.len(), 2);
+    let p = parts(&p);
+    assert_eq!(p.len(), 2);
     assert_eq!(
-        p.segments[0].wild,
+        p[0].0,
         WildSpec {
             many: false,
             min: 0
         }
     );
-    assert_eq!(literal(&p, 0), "foo");
-    assert_eq!(p.segments[1].wild, WildSpec { many: true, min: 0 });
-    assert_eq!(literal(&p, 1), r"\");
+    assert_eq!(p[0].1, "foo");
+    assert_eq!(p[1].0, WildSpec { many: true, min: 0 });
+    assert_eq!(p[1].1, r"\");
 }
 
 #[test]
@@ -202,25 +225,26 @@ fn test_trailing_backslash_matches() {
 #[test]
 fn test_pattern_parsing_complex() {
     let p = pattern(r"foo*bar??baz\*qux");
-    assert_eq!(p.segments.len(), 3);
+    let p = parts(&p);
+    assert_eq!(p.len(), 3);
     assert_eq!(
-        p.segments[0].wild,
+        p[0].0,
         WildSpec {
             many: false,
             min: 0
         }
     );
-    assert_eq!(literal(&p, 0), "foo");
-    assert_eq!(p.segments[1].wild, WildSpec { many: true, min: 0 });
-    assert_eq!(literal(&p, 1), "bar");
+    assert_eq!(p[0].1, "foo");
+    assert_eq!(p[1].0, WildSpec { many: true, min: 0 });
+    assert_eq!(p[1].1, "bar");
     assert_eq!(
-        p.segments[2].wild,
+        p[2].0,
         WildSpec {
             many: false,
             min: 2
         }
     );
-    assert_eq!(literal(&p, 2), "baz*qux");
+    assert_eq!(p[2].1, "baz*qux");
 }
 
 #[rstest]

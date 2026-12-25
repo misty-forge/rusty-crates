@@ -1,7 +1,7 @@
 use std::fmt;
 use std::ops::Range;
 
-use memchr::{arch::all::is_equal, memchr3_iter, memmem};
+use memchr::{arch::all::is_equal, memmem};
 
 use crate::utf8::{is_utf8_continuation, utf8_char_width};
 
@@ -31,9 +31,10 @@ use crate::utf8::{is_utf8_continuation, utf8_char_width};
 pub struct Pattern {
     /// The text of all segments, one after another, without escapes.
     literals: String,
+    /// The length of the literal before the first wildcard, which comes first in `literals`.
+    prefix_len: usize,
+    /// The first wildcard and everything after it.
     segments: Vec<Segment>,
-    /// The first byte of every text that matches, if the pattern starts with a literal.
-    first_byte: Option<u8>,
     /// The index of the last segment with a star, if any.
     last_star: Option<usize>,
 }
@@ -94,26 +95,49 @@ impl Pattern {
     /// ```
     pub fn matches(&self, text: &str) -> bool {
         let text = text.as_bytes();
-        // These checks stay inline, since they decide most texts that don't match
-        // and patterns that match everything.
-        if let Some(first) = self.first_byte {
-            return text.first() == Some(&first)
-                && self.match_from_start::<false>(&self.segments, text);
+        // Most texts are decided by the prefix, so comparing a short one stays inline.
+        // A long one is compared elsewhere, since having a call to `memcmp` here
+        // would make all matches save registers.
+        match self.prefix_len {
+            0 => self.match_segments(text),
+            1..=SHORT_LITERAL => {
+                // Most texts that don't match differ in the first byte already.
+                let (Some((first, prefix)), Some((byte, text))) =
+                    (self.prefix().split_first(), text.split_first())
+                else {
+                    return false;
+                };
+                byte == first
+                    && strip_literal(text, prefix).is_some_and(|text| self.match_segments(text))
+            }
+            _ => self.match_long_prefix(text),
         }
+    }
+
+    /// Matches a pattern whose prefix is a long literal.
+    #[inline(never)]
+    fn match_long_prefix(&self, text: &[u8]) -> bool {
+        strip_literal(text, self.prefix()).is_some_and(|text| self.match_segments(text))
+    }
+
+    /// Matches everything after the prefix against the whole text.
+    #[inline]
+    fn match_segments(&self, text: &[u8]) -> bool {
         match self.segments.as_slice() {
+            [] => text.is_empty(),
             [first, ..] if first.wild == WildSpec::STAR => {
                 first.literal.is_empty() || self.match_from_star(&self.segments, text)
             }
-            segments => self.match_from_start::<false>(segments, text),
+            segments => self.match_from_question::<false>(segments, text),
         }
     }
 
     /// Matches the segments up to the end of the pattern against the whole text.
     ///
-    /// Without `LONG`, leaves the rest to the other variant when it comes to a long literal.
-    /// Otherwise the call that compares it would make all matches save registers.
+    /// Without `LONG`, leaves the rest to the other variant when it comes to a long literal,
+    /// for the same reason as with the prefix.
     #[inline(never)]
-    fn match_from_start<const LONG: bool>(
+    fn match_from_question<const LONG: bool>(
         &self,
         mut segments: &[Segment],
         mut text: &[u8],
@@ -128,7 +152,7 @@ impl Pattern {
             }
             let literal = self.literal(segment);
             if !LONG && literal.len() > SHORT_LITERAL {
-                return self.match_from_start::<true>(segments, text);
+                return self.match_from_question::<true>(segments, text);
             }
             let Some(suffix) = strip_literal(skipped, literal) else {
                 return false;
@@ -137,6 +161,12 @@ impl Pattern {
             segments = rest;
         }
         text.is_empty()
+    }
+
+    /// Returns the text before the first wildcard.
+    #[inline]
+    fn prefix(&self) -> &[u8] {
+        &self.literals.as_bytes()[..self.prefix_len]
     }
 
     /// Returns the text that the segment matches after its wildcards.
@@ -288,6 +318,7 @@ impl<'text> StarMatch<'_, 'text> {
 
 impl fmt::Display for Pattern {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write_literal(f, &self.literals[..self.prefix_len])?;
         for segment in &self.segments {
             for _ in 0..segment.wild.min {
                 write!(f, "?")?;
@@ -297,18 +328,23 @@ impl fmt::Display for Pattern {
                 write!(f, "*")?;
             }
 
-            for ch in self.literals[segment.literal.clone()].chars() {
-                match ch {
-                    '*' | '?' | '\\' => write!(f, "\\{}", ch)?,
-                    _ => write!(f, "{}", ch)?,
-                }
-            }
+            write_literal(f, &self.literals[segment.literal.clone()])?;
         }
         Ok(())
     }
 }
 
-/// Wildcards followed by a literal, either of which can be missing.
+fn write_literal(f: &mut fmt::Formatter<'_>, literal: &str) -> fmt::Result {
+    for ch in literal.chars() {
+        match ch {
+            '*' | '?' | '\\' => write!(f, "\\{}", ch)?,
+            _ => write!(f, "{}", ch)?,
+        }
+    }
+    Ok(())
+}
+
+/// Wildcards followed by a literal, which only the last segment can lack.
 #[derive(Debug, PartialEq, Clone, Default)]
 struct Segment {
     wild: WildSpec,
@@ -329,6 +365,7 @@ impl WildSpec {
 
 struct Compiler {
     literals: String,
+    prefix_len: usize,
     segments: Vec<Segment>,
     /// The wildcards of the segment being read.
     wild: WildSpec,
@@ -340,6 +377,7 @@ impl Compiler {
     fn compile(raw: &str) -> Pattern {
         let mut compiler = Self {
             literals: String::new(),
+            prefix_len: 0,
             segments: Vec::new(),
             wild: WildSpec::default(),
             start: 0,
@@ -349,13 +387,18 @@ impl Compiler {
     }
 
     fn read(&mut self, raw: &str) {
+        let bytes = raw.as_bytes();
         // The start of the text that isn't in `literals` yet.
         let mut pending = 0;
-        let mut specials = memchr3_iter(b'*', b'?', b'\\', raw.as_bytes());
-        while let Some(index) = specials.next() {
+        let mut index = 0;
+        while let Some(&byte) = bytes.get(index) {
+            if !matches!(byte, b'*' | b'?' | b'\\') {
+                index += 1;
+                continue;
+            }
             self.append(&raw[pending..index], raw.len());
             pending = index + 1;
-            match raw.as_bytes()[index] {
+            match byte {
                 b'*' => {
                     self.flush();
                     self.wild.many = true;
@@ -364,17 +407,10 @@ impl Compiler {
                     self.flush();
                     self.wild.min += 1;
                 }
-                _ => match raw.as_bytes().get(pending) {
-                    // The escaped character starts the next literal text,
-                    // so its own special meaning has to be skipped.
-                    Some(b'*' | b'?' | b'\\') => {
-                        specials.next();
-                    }
-                    Some(_) => {}
-                    // Nothing follows the backslash, so it stands for itself.
-                    None => pending = index,
-                },
+                _ if pending == bytes.len() => pending = index,
+                _ => index += 1,
             }
+            index += 1;
         }
         self.append(&raw[pending..], raw.len());
     }
@@ -399,33 +435,29 @@ impl Compiler {
         }
     }
 
+    /// Adds the segment being read, or the prefix if no wildcard has been read yet.
     fn push(&mut self) {
         let end = self.literals.len();
-        self.segments.push(Segment {
-            wild: self.wild,
-            literal: self.start..end,
-        });
+        if self.wild == WildSpec::default() {
+            self.prefix_len = end;
+        } else {
+            self.segments.push(Segment {
+                wild: self.wild,
+                literal: self.start..end,
+            });
+        }
         self.wild = WildSpec::default();
         self.start = end;
     }
 
     fn finish(mut self) -> Pattern {
-        self.flush();
-        if self.wild != WildSpec::default() || self.segments.is_empty() {
-            self.push();
-        }
-
-        let first_byte = self
-            .segments
-            .first()
-            .filter(|segment| segment.wild == WildSpec::default())
-            .and_then(|_| self.literals.bytes().next());
+        self.push();
         let last_star = self.segments.iter().rposition(|segment| segment.wild.many);
 
         Pattern {
             literals: self.literals,
             segments: self.segments,
-            first_byte,
+            prefix_len: self.prefix_len,
             last_star,
         }
     }
