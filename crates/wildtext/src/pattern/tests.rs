@@ -822,6 +822,7 @@ fn test_literal_lengths() {
             (format!("{literal}*"), "", "rest"),
             (format!("{literal}?b"), "", "éb"),
             (format!("?{literal}"), "é", ""),
+            (format!("b?{literal}"), "bé", ""),
             (format!("*{literal}"), "rest", ""),
             (format!("*{literal}?b"), "rest", "éb"),
             (format!("*x{literal}*"), "rest-x", "rest"),
