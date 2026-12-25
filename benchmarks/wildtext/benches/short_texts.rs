@@ -7,68 +7,18 @@
 
 mod common;
 mod instructions;
+mod short_text_cases;
 
 use std::hint::black_box;
 
 use common::median_call_ns;
 use instructions::median_call_instructions;
+use short_text_cases::{CASES, Case};
 use wildtext::Pattern;
 
 /// The number of times that one measured call goes through the texts,
 /// so that the cost of the measurement itself disappears.
 const ROUNDS: u32 = 100_000;
-
-struct Case {
-    name: &'static str,
-    pattern: &'static str,
-    matching: &'static [&'static str],
-    other: &'static [&'static str],
-}
-
-const CASES: &[Case] = &[
-    Case {
-        name: "Literal",
-        pattern: "logger",
-        matching: &["logger"],
-        other: &["level", "logged", "message", "request-id"],
-    },
-    Case {
-        name: "Trailing star",
-        pattern: "_*",
-        matching: &["_pid", "_SYSTEMD_UNIT", "_HOSTNAME", "_transport"],
-        other: &["logger", "request-id", "level", "message"],
-    },
-    Case {
-        name: "Trailing star",
-        pattern: "log*",
-        matching: &["logger", "log.file.path", "log-id", "logs"],
-        other: &["level", "request-id", "_pid", "message"],
-    },
-    Case {
-        name: "Leading star",
-        pattern: "*id",
-        matching: &["request-id", "_pid", "trace.id", "user_id"],
-        other: &["logger", "_SYSTEMD_UNIT", "level", "identity"],
-    },
-    Case {
-        name: "Middle star",
-        pattern: "log*id",
-        matching: &["log-id", "logger.id", "log.stream.id", "logid"],
-        other: &["logger", "request-id", "level", "log.file.path"],
-    },
-    Case {
-        name: "Question mark",
-        pattern: "k?s.*",
-        matching: &["k8s.pod", "k8s.namespace", "k3s.node", "k8s.pod.name"],
-        other: &["logger", "kind", "k8s_pod", "request-id"],
-    },
-    Case {
-        name: "Star alone",
-        pattern: "*",
-        matching: &["logger", "request-id", "_pid", "_SYSTEMD_UNIT"],
-        other: &[],
-    },
-];
 
 /// Measures a pattern against texts with the same outcome and prints a row.
 fn measure(case: &Case, texts: &[&str], expected: bool) {
@@ -106,10 +56,8 @@ fn main() {
     println!("| Case | Pattern | Texts match | Instructions | Match (ns) |");
     println!("| --- | --- | --- | ---: | ---: |");
     for case in CASES {
-        for (texts, expected) in [(case.other, false), (case.matching, true)] {
-            if !texts.is_empty() {
-                measure(case, texts, expected);
-            }
+        for (texts, expected) in case.groups() {
+            measure(case, texts, expected);
         }
     }
 }

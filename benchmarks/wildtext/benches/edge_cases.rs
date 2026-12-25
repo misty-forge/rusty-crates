@@ -4,6 +4,7 @@
 //! so that rows with the same pattern and growing text show whether the time is linear.
 
 mod common;
+mod repeated_literal_cases;
 
 use std::hint::black_box;
 
@@ -39,20 +40,12 @@ impl Case {
 fn cases() -> Vec<Case> {
     let mut cases = Vec::new();
 
-    // The case from issue #58: `*`, a run of `a`s and `?b` against a longer run of `a`s.
-    for (text_len, literal_len) in [
-        (20_000, 1_000),
-        (40_000, 1_000),
-        (80_000, 1_000),
-        (80_000, 250),
-        (80_000, 500),
-        (80_000, 2_000),
-    ] {
+    for case in repeated_literal_cases::CASES {
         cases.push(Case::new(
             "Repeated literal after the last star",
-            format!("text {text_len}, literal {literal_len}"),
-            format!("*{}?b", "a".repeat(literal_len)),
-            "a".repeat(text_len),
+            case.name(),
+            case.pattern(),
+            case.text(),
             false,
         ));
     }

@@ -9,7 +9,9 @@ use std::{env, error::Error, path::Path};
 
 use cargo::tools::{CargoTool, ensure_llvm_tools};
 use command::{CommandExt, run_all};
-use commands::{audit, catalog, coverage, doc, features, fmt, lint, new, publish, semver, test};
+use commands::{
+    audit, catalog, coverage, doc, features, fmt, lint, new, perf_gate, publish, semver, test,
+};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut args = env::args().skip(1);
@@ -45,6 +47,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             CargoTool::LLVM_COV.ensure_installed()?;
             coverage::new().run()
         }
+        "perf-gate" => perf_gate::new(package.into_iter().chain(args)).run(),
         "semver" => {
             let package = package.ok_or("expected a package name")?;
             CargoTool::SEMVER_CHECKS.ensure_installed()?;

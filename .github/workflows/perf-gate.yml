@@ -1,0 +1,38 @@
+name: Performance gate
+on:
+  pull_request:
+    # A label can accept a slowdown, and an edit can change the base.
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
+permissions:
+  contents: read
+concurrency:
+  group: perf-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  # Every event evaluates the gate again: a skipped job would count as a success and hide an earlier failure.
+  perf-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # The first parent of the merge commit is the base it is compared with.
+      BASE: HEAD^1
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - id: affected
+        run: |
+          crates=$(uv run --script .github/scripts/perf-gate.py --base "$BASE" --list-affected | xargs)
+          echo "crates=$crates" | tee -a "$GITHUB_OUTPUT"
+      - name: Install Valgrind
+        if: steps.affected.outputs.crates != ''
+        run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends valgrind
+      - name: Compare instruction counts with the base
+        env:
+          REPORT_ONLY: ${{ contains(github.event.pull_request.labels.*.name, 'perf-regression-accepted') && '1' || '' }}
+        run: |
+          uv run --script .github/scripts/perf-gate.py --base "$BASE" --markdown "$GITHUB_STEP_SUMMARY" ${REPORT_ONLY:+--report-only}

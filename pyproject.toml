@@ -63,7 +63,7 @@ convention = "google"
 
 [tool.ruff.lint.per-file-ignores]
 # Keep standard-library unittest assertions in the standalone regression scripts.
-"**/test-*.py" = ["PT009"]
+"**/test-*.py" = ["PT009", "PT027"]
 
 [tool.ruff.format]
 docstring-code-format = true
