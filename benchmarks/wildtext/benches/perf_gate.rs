@@ -4,6 +4,7 @@
 //! With `--list`, prints the names of the cases, one per line. With the name of a case,
 //! runs only that one. Without either, as in `cargo bench`, runs all cases.
 
+mod long_text_cases;
 mod repeated_literal_cases;
 mod short_text_cases;
 
@@ -15,7 +16,10 @@ use wildtext::Pattern;
 /// so that starting the process takes a negligible part of the instructions.
 const SHORT_TEXT_ROUNDS: u32 = 100_000;
 
-/// The number of times that a case matches its long text.
+/// The number of times that a case goes through its texts such as log messages.
+const LONG_TEXT_ROUNDS: u32 = 20_000;
+
+/// The number of times that a case matches its text of a repeated character.
 const REPEATED_LITERAL_ROUNDS: u32 = 100_000;
 
 /// The number of times that a case builds a simple pattern.
@@ -106,6 +110,28 @@ fn cases() -> Vec<Case> {
             ));
         }
     }
+    for case in long_text_cases::CASES {
+        for (cases, texts, expected) in [
+            (&mut matches, case.matching, true),
+            (&mut rejects, case.other, false),
+        ] {
+            cases.push(Case::new(
+                case.name,
+                case.pattern.to_owned(),
+                Operation::Match {
+                    texts: texts.map(str::to_owned).to_vec(),
+                    expected,
+                },
+                LONG_TEXT_ROUNDS,
+            ));
+        }
+        builds.push(Case::new(
+            case.name,
+            case.pattern.to_owned(),
+            Operation::Build,
+            LONGER_BUILD_ROUNDS,
+        ));
+    }
     for case in repeated_literal_cases::CASES {
         rejects.push(Case::new(
             &format!("Repeated literal, {}", case.name()),
@@ -117,18 +143,26 @@ fn cases() -> Vec<Case> {
             REPEATED_LITERAL_ROUNDS,
         ));
     }
-    for (scenario, pattern) in [
-        ("Multiple stars", "*prod*worker*error*".to_owned()),
-        ("UTF-8 literals", "*東京*警告*".to_owned()),
-        ("Long literal", repeated_literal_cases::CASES[0].pattern()),
-    ] {
-        builds.push(Case::new(
-            scenario,
-            pattern,
-            Operation::Build,
-            LONGER_BUILD_ROUNDS,
-        ));
-    }
+    // The cases above only reject. Building doesn't depend on the text.
+    let repeated = repeated_literal_cases::Case::new(80_000, 1_000);
+    matches.push(Case::new(
+        &format!("Repeated literal, {}", repeated.name()),
+        repeated.pattern(),
+        Operation::Match {
+            texts: vec![format!("{}xb", repeated.text())],
+            expected: true,
+        },
+        REPEATED_LITERAL_ROUNDS,
+    ));
+    builds.push(Case::new(
+        &format!(
+            "Repeated literal, {}",
+            repeated_literal_cases::compact(repeated.literal_len)
+        ),
+        repeated.pattern(),
+        Operation::Build,
+        LONGER_BUILD_ROUNDS,
+    ));
     [matches, rejects, builds].into_iter().flatten().collect()
 }
 

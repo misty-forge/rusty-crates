@@ -1,6 +1,7 @@
 //! Compares matcher construction and matching on shared wildcard syntax.
 
 mod common;
+mod long_text_cases;
 
 use std::hint::black_box;
 
@@ -42,7 +43,7 @@ struct LibraryTimings {
 }
 
 fn scenarios() -> Vec<Scenario> {
-    vec![
+    let mut scenarios = vec![
         Scenario::new(
             "Short ASCII",
             "log-?.txt",
@@ -55,27 +56,17 @@ fn scenarios() -> Vec<Scenario> {
             ["_pid", "_SYSTEMD_UNIT"],
             ["logger", "request-id"],
         ),
-        Scenario::new(
-            "Multiple stars",
-            "*prod*worker*error*",
-            [
-                "cluster-prod-02 service=worker level=error retry=3",
-                "cluster-prod-11 service=worker-pool level=error code=42",
-            ],
-            [
-                "cluster-prod-02 service=worker level=info retry=3",
-                "cluster-dev-01 service=worker level=error retry=3",
-            ],
-        ),
-        Scenario::new(
-            "UTF-8 literals",
-            "*東京*警告*",
-            ["地域=東京 状態=警告 継続中", "地域=東京 状態=重大警告"],
-            ["地域=東京 状態=正常 継続中", "地域=大阪 状態=警告 継続中"],
-        ),
+    ];
+    scenarios.extend(
+        long_text_cases::CASES
+            .iter()
+            .map(|case| Scenario::new(case.name, case.pattern, case.matching, case.other)),
+    );
+    scenarios.extend([
         repeated_literal("Repeated ASCII literal", 'a', 1_000, 80_000),
         repeated_literal("Repeated UTF-8 literal", 'é', 100, 100_000),
-    ]
+    ]);
+    scenarios
 }
 
 /// A star, a literal repeating one character and `?b`, against long runs of that character.

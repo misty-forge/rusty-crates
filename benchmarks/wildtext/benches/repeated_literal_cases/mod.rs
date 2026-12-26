@@ -3,19 +3,24 @@
 
 pub(crate) struct Case {
     text_len: usize,
-    literal_len: usize,
+    pub(crate) literal_len: usize,
 }
 
 impl Case {
-    const fn new(text_len: usize, literal_len: usize) -> Self {
+    pub(crate) const fn new(text_len: usize, literal_len: usize) -> Self {
         Self {
             text_len,
             literal_len,
         }
     }
 
+    /// Returns the lengths of the literal and the text, such as `1k in 80k`.
     pub(crate) fn name(&self) -> String {
-        format!("text {}, literal {}", self.text_len, self.literal_len)
+        format!(
+            "{} in {}",
+            compact(self.literal_len),
+            compact(self.text_len)
+        )
     }
 
     pub(crate) fn pattern(&self) -> String {
@@ -24,6 +29,15 @@ impl Case {
 
     pub(crate) fn text(&self) -> String {
         "a".repeat(self.text_len)
+    }
+}
+
+/// Formats a length, with whole thousands as in `80k`.
+pub(crate) fn compact(len: usize) -> String {
+    if len >= 1_000 && len.is_multiple_of(1_000) {
+        format!("{}k", len / 1_000)
+    } else {
+        len.to_string()
     }
 }
 
