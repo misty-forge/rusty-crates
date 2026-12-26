@@ -82,17 +82,19 @@ impl Case {
     }
 }
 
+/// Returns the cases grouped by operation, in the order that the report shows the groups.
 fn cases() -> Vec<Case> {
-    let mut cases = Vec::new();
+    let (mut matches, mut rejects, mut builds) = (Vec::new(), Vec::new(), Vec::new());
     for case in short_text_cases::CASES {
         let scenario = format!("{} `{}`", case.name, case.pattern);
-        cases.push(Case::new(
+        builds.push(Case::new(
             &scenario,
             case.pattern.to_owned(),
             Operation::Build,
             SIMPLE_BUILD_ROUNDS,
         ));
         for (texts, expected) in case.groups() {
+            let cases = if expected { &mut matches } else { &mut rejects };
             cases.push(Case::new(
                 &scenario,
                 case.pattern.to_owned(),
@@ -105,7 +107,7 @@ fn cases() -> Vec<Case> {
         }
     }
     for case in repeated_literal_cases::CASES {
-        cases.push(Case::new(
+        rejects.push(Case::new(
             &format!("Repeated literal, {}", case.name()),
             case.pattern(),
             Operation::Match {
@@ -120,14 +122,14 @@ fn cases() -> Vec<Case> {
         ("UTF-8 literals", "*東京*警告*".to_owned()),
         ("Long literal", repeated_literal_cases::CASES[0].pattern()),
     ] {
-        cases.push(Case::new(
+        builds.push(Case::new(
             scenario,
             pattern,
             Operation::Build,
             LONGER_BUILD_ROUNDS,
         ));
     }
-    cases
+    [matches, rejects, builds].into_iter().flatten().collect()
 }
 
 fn main() -> ExitCode {
