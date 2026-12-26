@@ -4,6 +4,7 @@
 //! With `--list`, prints the names of the cases, one per line. With the name of a case,
 //! runs only that one. Without either, as in `cargo bench`, runs all cases.
 
+mod long_text_cases;
 mod repeated_literal_cases;
 mod short_text_cases;
 
@@ -15,7 +16,10 @@ use wildtext::Pattern;
 /// so that starting the process takes a negligible part of the instructions.
 const SHORT_TEXT_ROUNDS: u32 = 100_000;
 
-/// The number of times that a case matches its long text.
+/// The number of times that a case goes through its texts such as log messages.
+const LONG_TEXT_ROUNDS: u32 = 20_000;
+
+/// The number of times that a case matches its text of a repeated character.
 const REPEATED_LITERAL_ROUNDS: u32 = 100_000;
 
 /// The number of times that a case builds a simple pattern.
@@ -40,6 +44,17 @@ impl Operation {
             } => "Reject",
         }
     }
+
+    /// Returns the position of the operation in the report.
+    fn rank(&self) -> u8 {
+        match self {
+            Self::Match { expected: true, .. } => 0,
+            Self::Match {
+                expected: false, ..
+            } => 1,
+            Self::Build => 2,
+        }
+    }
 }
 
 struct Case {
@@ -50,13 +65,33 @@ struct Case {
 }
 
 impl Case {
-    fn new(scenario: &str, pattern: String, operation: Operation, rounds: u32) -> Self {
+    fn new(scenario: &str, pattern: &str, operation: Operation, rounds: u32) -> Self {
         Self {
             name: format!("{}: {scenario}", operation.name()),
-            pattern,
+            pattern: pattern.to_owned(),
             operation,
             rounds,
         }
+    }
+
+    fn build(scenario: &str, pattern: &str, rounds: u32) -> Self {
+        Self::new(scenario, pattern, Operation::Build, rounds)
+    }
+
+    fn matching(
+        scenario: &str,
+        pattern: &str,
+        texts: &[&str],
+        expected: bool,
+        rounds: u32,
+    ) -> Self {
+        let texts = texts.iter().copied().map(str::to_owned).collect();
+        Self::new(
+            scenario,
+            pattern,
+            Operation::Match { texts, expected },
+            rounds,
+        )
     }
 
     fn run(&self) {
@@ -84,52 +119,60 @@ impl Case {
 
 /// Returns the cases grouped by operation, in the order that the report shows the groups.
 fn cases() -> Vec<Case> {
-    let (mut matches, mut rejects, mut builds) = (Vec::new(), Vec::new(), Vec::new());
+    let mut cases = Vec::new();
     for case in short_text_cases::CASES {
         let scenario = format!("{} `{}`", case.name, case.pattern);
-        builds.push(Case::new(
-            &scenario,
-            case.pattern.to_owned(),
-            Operation::Build,
-            SIMPLE_BUILD_ROUNDS,
-        ));
+        cases.push(Case::build(&scenario, case.pattern, SIMPLE_BUILD_ROUNDS));
         for (texts, expected) in case.groups() {
-            let cases = if expected { &mut matches } else { &mut rejects };
-            cases.push(Case::new(
+            cases.push(Case::matching(
                 &scenario,
-                case.pattern.to_owned(),
-                Operation::Match {
-                    texts: texts.iter().copied().map(str::to_owned).collect(),
-                    expected,
-                },
+                case.pattern,
+                texts,
+                expected,
                 SHORT_TEXT_ROUNDS,
             ));
         }
     }
+    for case in long_text_cases::CASES {
+        cases.push(Case::build(case.name, case.pattern, LONGER_BUILD_ROUNDS));
+        for (texts, expected) in [(&case.matching, true), (&case.other, false)] {
+            cases.push(Case::matching(
+                case.name,
+                case.pattern,
+                texts,
+                expected,
+                LONG_TEXT_ROUNDS,
+            ));
+        }
+    }
     for case in repeated_literal_cases::CASES {
-        rejects.push(Case::new(
+        cases.push(Case::matching(
             &format!("Repeated literal, {}", case.name()),
-            case.pattern(),
-            Operation::Match {
-                texts: vec![case.text()],
-                expected: false,
-            },
+            &case.pattern(),
+            &[&case.text()],
+            false,
             REPEATED_LITERAL_ROUNDS,
         ));
     }
-    for (scenario, pattern) in [
-        ("Multiple stars", "*prod*worker*error*".to_owned()),
-        ("UTF-8 literals", "*東京*警告*".to_owned()),
-        ("Long literal", repeated_literal_cases::CASES[0].pattern()),
-    ] {
-        builds.push(Case::new(
-            scenario,
-            pattern,
-            Operation::Build,
-            LONGER_BUILD_ROUNDS,
-        ));
-    }
-    [matches, rejects, builds].into_iter().flatten().collect()
+    // The cases above only reject. One size is enough here, as they show how the time grows.
+    let repeated = repeated_literal_cases::TYPICAL;
+    cases.push(Case::matching(
+        &format!("Repeated literal, {}", repeated.name()),
+        &repeated.pattern(),
+        &[&format!("{}xb", repeated.text())],
+        true,
+        REPEATED_LITERAL_ROUNDS,
+    ));
+    cases.push(Case::build(
+        &format!(
+            "Repeated literal, {}",
+            repeated_literal_cases::compact(repeated.literal_len)
+        ),
+        &repeated.pattern(),
+        LONGER_BUILD_ROUNDS,
+    ));
+    cases.sort_by_key(|case| case.operation.rank());
+    cases
 }
 
 fn main() -> ExitCode {
