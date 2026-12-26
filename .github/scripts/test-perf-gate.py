@@ -129,7 +129,7 @@ class SummaryTest(unittest.TestCase):
         return str(GATE["summarize"](list(reports)))
 
     def test_failure_on_one_architecture(self) -> None:
-        """Show both architectures in a row, and the slowest cases first."""
+        """Show both architectures in a row, and the cases in the order of the workload."""
         x86 = self.report("x86_64", ("a|b", 1000, 900), ("c", 1000, 1302), ("d", 1000, 990))
         arm = self.report("aarch64", ("a|b", 1000, 800), ("c", 1000, 1076), ("d", 1000, 1000))
         text = self.summarize(x86, arm)
@@ -139,7 +139,7 @@ class SummaryTest(unittest.TestCase):
             "| one | ❌ **-1.0%**<br><sub>-10% .. **+30%**</sub> | ✅ **0%**<br><sub>-20% .. +7.6%</sub> |", text
         )
         self.assertIn("❌ <b>one</b>: 1 of 3 cases is more than 10% slower on x86_64</summary>", text)
-        self.assertIn("| c | ❌ **+30.2%** | +7.6% |\n| d | -1.0% | 0% |\n| a\\|b | -10.0% | -20.0% |", text)
+        self.assertIn("| a\\|b | -10.0% | -20.0% |\n| c | ❌ **+30.2%** | +7.6% |\n| d | -1.0% | 0% |", text)
         self.assertIn("| c | 1,000 | 1,302 | 1,000 | 1,076 |", text)
 
     def test_failures_on_both_architectures(self) -> None:

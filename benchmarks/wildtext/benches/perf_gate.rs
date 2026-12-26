@@ -29,6 +29,19 @@ enum Operation {
     Match { texts: Vec<String>, expected: bool },
 }
 
+impl Operation {
+    /// Returns the name that starts the names of the cases, as in the comparison in the README of the crate.
+    fn name(&self) -> &'static str {
+        match self {
+            Self::Build => "Build",
+            Self::Match { expected: true, .. } => "Match",
+            Self::Match {
+                expected: false, ..
+            } => "Reject",
+        }
+    }
+}
+
 struct Case {
     name: String,
     pattern: String,
@@ -37,11 +50,11 @@ struct Case {
 }
 
 impl Case {
-    fn build(name: &str, pattern: String, rounds: u32) -> Self {
+    fn new(scenario: &str, pattern: String, operation: Operation, rounds: u32) -> Self {
         Self {
-            name: format!("Build {name}"),
+            name: format!("{}: {scenario}", operation.name()),
             pattern,
-            operation: Operation::Build,
+            operation,
             rounds,
         }
     }
@@ -69,46 +82,54 @@ impl Case {
     }
 }
 
+/// Returns the cases grouped by operation, in the order that the report shows the groups.
 fn cases() -> Vec<Case> {
-    let mut cases = Vec::new();
+    let (mut matches, mut rejects, mut builds) = (Vec::new(), Vec::new(), Vec::new());
     for case in short_text_cases::CASES {
-        cases.push(Case::build(
-            &format!("{} `{}`", case.name, case.pattern),
+        let scenario = format!("{} `{}`", case.name, case.pattern);
+        builds.push(Case::new(
+            &scenario,
             case.pattern.to_owned(),
+            Operation::Build,
             SIMPLE_BUILD_ROUNDS,
         ));
         for (texts, expected) in case.groups() {
-            let outcome = if expected { "matching" } else { "other" };
-            cases.push(Case {
-                name: format!("{} `{}`, {outcome} texts", case.name, case.pattern),
-                pattern: case.pattern.to_owned(),
-                operation: Operation::Match {
+            let cases = if expected { &mut matches } else { &mut rejects };
+            cases.push(Case::new(
+                &scenario,
+                case.pattern.to_owned(),
+                Operation::Match {
                     texts: texts.iter().copied().map(str::to_owned).collect(),
                     expected,
                 },
-                rounds: SHORT_TEXT_ROUNDS,
-            });
+                SHORT_TEXT_ROUNDS,
+            ));
         }
     }
     for case in repeated_literal_cases::CASES {
-        cases.push(Case {
-            name: format!("Repeated literal, {}", case.name()),
-            pattern: case.pattern(),
-            operation: Operation::Match {
+        rejects.push(Case::new(
+            &format!("Repeated literal, {}", case.name()),
+            case.pattern(),
+            Operation::Match {
                 texts: vec![case.text()],
                 expected: false,
             },
-            rounds: REPEATED_LITERAL_ROUNDS,
-        });
+            REPEATED_LITERAL_ROUNDS,
+        ));
     }
-    for (name, pattern) in [
-        ("multiple stars", "*prod*worker*error*".to_owned()),
+    for (scenario, pattern) in [
+        ("Multiple stars", "*prod*worker*error*".to_owned()),
         ("UTF-8 literals", "*東京*警告*".to_owned()),
-        ("long literal", repeated_literal_cases::CASES[0].pattern()),
+        ("Long literal", repeated_literal_cases::CASES[0].pattern()),
     ] {
-        cases.push(Case::build(name, pattern, LONGER_BUILD_ROUNDS));
+        builds.push(Case::new(
+            scenario,
+            pattern,
+            Operation::Build,
+            LONGER_BUILD_ROUNDS,
+        ));
     }
-    cases
+    [matches, rejects, builds].into_iter().flatten().collect()
 }
 
 fn main() -> ExitCode {

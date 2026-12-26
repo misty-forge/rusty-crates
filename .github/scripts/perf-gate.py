@@ -553,15 +553,10 @@ def headline(reports: list[Report], crate: str) -> str:
 
 
 def crate_details(reports: list[Report], crate: str, *, counts: bool) -> list[str]:
-    """Return the changes of all cases of a crate, the slowest first, and their counts if wanted."""
+    """Return the changes of all cases of a crate in the order of the workload, and their counts if wanted."""
     measured = [report for report in reports if report.of(crate)]
     rows = [{row.case: row for row in report.of(crate)} for report in measured]
-
-    def slowest(case: str) -> float:
-        changes = [found[case].growth() for found in rows if case in found]
-        return max((change for change in changes if change is not None), default=-math.inf)
-
-    cases = sorted(dict.fromkeys(case for found in rows for case in found), key=slowest, reverse=True)
+    cases = list(dict.fromkeys(case for found in rows for case in found))
     names = [report.arch for report in measured]
     changes = [
         [cell(case), *(case_cell(report, found.get(case)) for report, found in zip(measured, rows, strict=True))]
