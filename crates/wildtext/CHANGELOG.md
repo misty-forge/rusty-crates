@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+## [0.1.3](https://github.com/misty-forge/rusty-crates/compare/wildtext-v0.1.2...wildtext-v0.1.3) - 2026-12-26
+
+### Added
+- *(tasks)* Add a recipe that runs benchmarks ([#78](https://github.com/misty-forge/rusty-crates/pull/78))
+
+### Other
+- Compare the crates side by side in the README ([#82](https://github.com/misty-forge/rusty-crates/pull/82))
+- Match texts faster and build patterns faster ([#77](https://github.com/misty-forge/rusty-crates/pull/77))
+- Compare patterns ending in a star in the README ([#71](https://github.com/misty-forge/rusty-crates/pull/71))
+- Match simple patterns against short texts faster ([#67](https://github.com/misty-forge/rusty-crates/pull/67))
+- Benchmark simple patterns against short texts ([#62](https://github.com/misty-forge/rusty-crates/pull/62))
 ## [0.1.2](https://github.com/misty-forge/rusty-crates/compare/wildtext-v0.1.1...wildtext-v0.1.2) - 2026-12-22
 
 ### Other
