@@ -7,7 +7,7 @@ pub(crate) struct Case {
 }
 
 impl Case {
-    pub(crate) const fn new(text_len: usize, literal_len: usize) -> Self {
+    const fn new(text_len: usize, literal_len: usize) -> Self {
         Self {
             text_len,
             literal_len,
@@ -34,17 +34,20 @@ impl Case {
 
 /// Formats a length, with whole thousands as in `80k`.
 pub(crate) fn compact(len: usize) -> String {
-    if len >= 1_000 && len.is_multiple_of(1_000) {
+    if len.is_multiple_of(1_000) {
         format!("{}k", len / 1_000)
     } else {
         len.to_string()
     }
 }
 
+/// A long literal in a long text.
+pub(crate) const TYPICAL: Case = Case::new(80_000, 1_000);
+
 pub(crate) const CASES: &[Case] = &[
     Case::new(20_000, 1_000),
     Case::new(40_000, 1_000),
-    Case::new(80_000, 1_000),
+    TYPICAL,
     Case::new(80_000, 250),
     Case::new(80_000, 500),
     Case::new(80_000, 2_000),
