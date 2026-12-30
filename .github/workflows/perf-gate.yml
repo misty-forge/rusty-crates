@@ -42,7 +42,7 @@ jobs:
       # Named by architecture, as the counts are downloaded to the same directory.
       COUNTS: ${{ matrix.arch }}.json
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 2
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -75,7 +75,7 @@ jobs:
         run: |
           touch "$RUNNER_TEMP/$REPORT" "$RUNNER_TEMP/$COUNTS"
           cat "$RUNNER_TEMP/$REPORT" >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
           name: perf-gate-${{ matrix.arch }}
@@ -88,11 +88,11 @@ jobs:
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: false
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: perf-gate-*
           path: counts
@@ -103,7 +103,7 @@ jobs:
         run: |
           uv run --script .github/scripts/perf-gate.py ${GATE_FAILED:+--gate-failed} --summarize counts/x86_64.json counts/aarch64.json > comment.md
           cat comment.md >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: comment
           path: comment.md
@@ -119,7 +119,7 @@ jobs:
       pull-requests: write
     steps:
       - id: download
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         # The comment must not keep the verdict of an earlier commit.
         continue-on-error: true
         with:
