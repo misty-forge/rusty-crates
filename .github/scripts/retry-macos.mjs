@@ -22,6 +22,13 @@ async function eligible(api, run) {
 }
 
 async function current(api, run) {
+  const query = new URLSearchParams({ branch: run.head_branch, event: run.event, per_page: 100 });
+  const { workflow_runs } = await api(`actions/workflows/ci.yml/runs?${query}`);
+  if (workflow_runs.find(r => r.head_repository?.id === run.head_repository.id)?.id !== run.id) return false;
+
+  const latest = await api(`actions/runs/${run.id}`);
+  if (latest.run_attempt !== run.run_attempt || latest.status !== 'completed' ||
+      latest.conclusion !== 'failure') return false;
   if (run.event === 'pull_request') {
     if (run.pull_requests.length !== 1) return false;
     const pr = await api(`pulls/${run.pull_requests[0].number}`);
@@ -31,9 +38,7 @@ async function current(api, run) {
     if (run.head_branch !== 'main' || branch.commit.sha !== run.head_sha) return false;
   } else return false;
 
-  const query = new URLSearchParams({ branch: run.head_branch, event: run.event, per_page: 100 });
-  const { workflow_runs } = await api(`actions/workflows/ci.yml/runs?${query}`);
-  return workflow_runs.find(r => r.head_repository?.id === run.head_repository.id)?.id === run.id;
+  return true;
 }
 
 // Own the entire retry sequence. Neither recursive workflow_run delivery nor
@@ -50,6 +55,9 @@ export async function retry(event, api, wait = sleep) {
       await wait(30000);
       run = await read();
     }
+    if (attempt === 1 && run.run_attempt > 1 && run.conclusion === 'failure') {
+      throw new Error('Cannot establish ownership of a later failed CI attempt. Check CI and rerun the affected job manually.');
+    }
     if (run.run_attempt !== attempt || run.status !== 'completed' ||
         run.conclusion !== 'failure' || run.head_sha !== event.head_sha) return;
 
@@ -61,12 +69,24 @@ export async function retry(event, api, wait = sleep) {
       await wait(delay * 1000);
     }
     if (!await current(api, run)) return;
-    const latest = await read();
-    if (latest.run_attempt !== attempt || latest.status !== 'completed' ||
-        latest.conclusion !== 'failure') return;
     if (!delay) throw new Error(`macOS runner unavailable after three retries for CI run ${run.id}`);
     await api(`actions/jobs/${job}/rerun`, 'POST');
   }
+}
+
+// A POST may have succeeded even if its response was lost. Never replay it.
+export function withReadRetries(request, wait = sleep) {
+  return async (path, method = 'GET') => {
+    for (let retries = 0; ; retries++) {
+      try {
+        return await request(path, method);
+      } catch (error) {
+        if (method !== 'GET' || retries === 2 ||
+            (error.status && error.status < 500 && error.status !== 429)) throw error;
+        await wait(5000 * (retries + 1));
+      }
+    }
+  };
 }
 
 async function github(path, method = 'GET') {
@@ -76,11 +96,18 @@ async function github(path, method = 'GET') {
     redirect: 'error',
     signal: AbortSignal.timeout(30000),
   });
-  if (!response.ok) throw new Error(`${method} ${path}: HTTP ${response.status}`);
+  if (!response.ok) throw Object.assign(new Error(`${method} ${path}: HTTP ${response.status}`), {
+    status: response.status,
+  });
   if (method === 'GET') return response.json();
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { workflow_run } = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
-  await retry(workflow_run, github);
+  try {
+    await retry(workflow_run, withReadRetries(github));
+  } catch (error) {
+    console.error('::error::Inspect the latest CI attempt and rerun the macOS job manually if still needed.');
+    throw error;
+  }
 }

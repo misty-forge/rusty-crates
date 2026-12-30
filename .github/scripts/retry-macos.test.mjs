@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { retry } from './retry-macos.mjs';
+import { retry, withReadRetries } from './retry-macos.mjs';
 
 function fixture() {
   const run = {
@@ -54,7 +54,7 @@ function fixture() {
     waits.push(ms);
     change(run);
   });
-  return { execute, posts, waits, run, job, annotations, others, pr, runs };
+  return { api, execute, posts, waits, run, job, annotations, others, pr, runs };
 }
 
 test('one completion drives three distinct job retries and reports exhaustion', async () => {
@@ -72,6 +72,7 @@ for (const [reason, mutate] of Object.entries({
   tests: f => f.job.conclusion = 'failure',
   started: f => f.job.steps.push({}),
   assigned: f => f.job.runner_id++,
+  wrongMessage: f => f.annotations[0].message = 'Cancelled manually',
   capacity: f => f.annotations.shift(),
   unrelated: f => f.annotations.push({ annotation_level: 'failure' }),
   sibling: f => f.others.push({ conclusion: 'failure' }),
@@ -100,4 +101,49 @@ test('stop on recovery', async () => {
     if (f.posts.length) run.conclusion = 'success';
   });
   assert.deepEqual(f.posts, ['actions/jobs/11/rerun']);
+});
+
+test('scheduled run becomes stale during backoff', async () => {
+  const f = fixture();
+  Object.assign(f.run, { event: 'schedule', head_branch: 'main' });
+  await f.execute(() => { f.pr.head.sha = 'def'; });
+  assert.deepEqual(f.posts, []);
+});
+
+test('PR closes while checking for superseding runs', async () => {
+  const f = fixture();
+  await retry(f.run, (path, method) => {
+    if (path.includes('workflows/')) f.pr.state = 'closed';
+    return f.api(path, method);
+  }, () => {});
+  assert.deepEqual(f.posts, []);
+});
+
+test('interrupted polling cannot claim a later failed attempt on replay', async () => {
+  const f = fixture();
+  const event = structuredClone(f.run);
+  let failures = 0;
+  const api = withReadRetries((path, method) => {
+    if (f.run.run_attempt === 2) {
+      failures++;
+      throw new Error('offline');
+    }
+    return f.api(path, method);
+  }, () => {});
+  await assert.rejects(retry(event, api, () => {}), /offline/);
+  assert.equal(failures, 3);
+  f.run.status = 'completed';
+  await assert.rejects(retry(event, f.api, () => {}), /manually/);
+  assert.deepEqual(f.posts, ['actions/jobs/11/rerun']);
+});
+
+test('recover transient reads but never repeat ambiguous writes', async () => {
+  let calls = 0;
+  const api = withReadRetries(() => {
+    if (++calls !== 2) throw new Error('timeout');
+    return 'ok';
+  }, () => {});
+  assert.equal(await api('run'), 'ok');
+  await assert.rejects(api('rerun', 'POST'), /timeout/);
+  assert.equal(calls, 3);
 });
