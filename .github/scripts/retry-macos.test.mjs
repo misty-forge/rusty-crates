@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { retry, withReadRetries } from './retry-macos.mjs';
+import { retry } from './retry-macos.mjs';
 
 function fixture() {
   const run = {
@@ -123,13 +123,13 @@ test('interrupted polling cannot claim a later failed attempt on replay', async 
   const f = fixture();
   const event = structuredClone(f.run);
   let failures = 0;
-  const api = withReadRetries((path, method) => {
+  const api = (path, method) => {
     if (f.run.run_attempt === 2) {
       failures++;
       throw new Error('offline');
     }
     return f.api(path, method);
-  }, () => {});
+  };
   await assert.rejects(retry(event, api, () => {}), /offline/);
   assert.equal(failures, 3);
   f.run.status = 'completed';
@@ -137,13 +137,24 @@ test('interrupted polling cannot claim a later failed attempt on replay', async 
   assert.deepEqual(f.posts, ['actions/jobs/11/rerun']);
 });
 
-test('recover transient reads but never repeat ambiguous writes', async () => {
-  let calls = 0;
-  const api = withReadRetries(() => {
-    if (++calls !== 2) throw new Error('timeout');
-    return 'ok';
-  }, () => {});
-  assert.equal(await api('run'), 'ok');
-  await assert.rejects(api('rerun', 'POST'), /timeout/);
-  assert.equal(calls, 3);
+test('recheck supersession after a transient PR read failure', async () => {
+  const f = fixture();
+  await retry(f.run, (path, method) => {
+    if (path === 'pulls/7' && f.runs.length === 1) throw new Error('timeout');
+    return f.api(path, method);
+  }, ms => {
+    if (ms === 5000) f.runs.unshift({ ...f.run, id: 43 });
+  });
+  assert.equal(f.runs.length, 2);
+  assert.deepEqual(f.posts, []);
+});
+
+test('never repeat ambiguous writes', async () => {
+  const f = fixture();
+  await assert.rejects(retry(f.run, (path, method) => {
+    const result = f.api(path, method);
+    if (method === 'POST') throw new Error('timeout');
+    return result;
+  }, () => {}), /timeout/);
+  assert.deepEqual(f.posts, ['actions/jobs/11/rerun']);
 });

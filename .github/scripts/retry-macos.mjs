@@ -47,7 +47,7 @@ export async function retry(event, api, wait = sleep) {
   if (event.path !== '.github/workflows/ci.yml' || event.run_attempt !== 1 ||
       event.conclusion !== 'failure') return;
 
-  const read = () => api(`actions/runs/${event.id}`);
+  const read = () => retryRead(() => api(`actions/runs/${event.id}`), wait);
   for (let attempt = 1; ; attempt++) {
     let run = await read();
     while (attempt > 1 && (run.run_attempt === attempt - 1 ||
@@ -61,32 +61,30 @@ export async function retry(event, api, wait = sleep) {
     if (run.run_attempt !== attempt || run.status !== 'completed' ||
         run.conclusion !== 'failure' || run.head_sha !== event.head_sha) return;
 
-    const job = await eligible(api, run);
+    const job = await retryRead(() => eligible(api, run), wait);
     if (!job) return;
     const delay = delays[attempt - 1];
     if (delay) {
       console.log(`Retry ${attempt} for job ${job} in ${delay}s`);
       await wait(delay * 1000);
     }
-    if (!await current(api, run)) return;
+    // Restart all freshness checks after any transient read failure.
+    if (!await retryRead(() => current(api, run), wait)) return;
     if (!delay) throw new Error(`macOS runner unavailable after three retries for CI run ${run.id}`);
     await api(`actions/jobs/${job}/rerun`, 'POST');
   }
 }
 
 // A POST may have succeeded even if its response was lost. Never replay it.
-export function withReadRetries(request, wait = sleep) {
-  return async (path, method = 'GET') => {
-    for (let retries = 0; ; retries++) {
-      try {
-        return await request(path, method);
-      } catch (error) {
-        if (method !== 'GET' || retries === 2 ||
-            (error.status && error.status < 500 && error.status !== 429)) throw error;
-        await wait(5000 * (retries + 1));
-      }
+async function retryRead(read, wait) {
+  for (let retries = 0; ; retries++) {
+    try {
+      return await read();
+    } catch (error) {
+      if (retries === 2 || (error.status && error.status < 500 && error.status !== 429)) throw error;
+      await wait(5000 * (retries + 1));
     }
-  };
+  }
 }
 
 async function github(path, method = 'GET') {
@@ -105,7 +103,7 @@ async function github(path, method = 'GET') {
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { workflow_run } = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
   try {
-    await retry(workflow_run, withReadRetries(github));
+    await retry(workflow_run, github);
   } catch (error) {
     console.error('::error::Inspect the latest CI attempt and rerun the macOS job manually if still needed.');
     throw error;
