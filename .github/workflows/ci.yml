@@ -37,6 +37,7 @@ jobs:
             **/*.md
             #**/CHANGELOG.md
             #**/target/**
+      - run: node --test .github/scripts/retry-macos.test.mjs
       - run: just ci
       - name: Exercise wildcard comparison benchmarks
         run: cargo bench --locked -p wildtext-bench --bench comparison
