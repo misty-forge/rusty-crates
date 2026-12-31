@@ -54,6 +54,12 @@ pub(crate) const CASES: &[Case] = &[
         other: &["logger", "kind", "k8s_pod", "request-id"],
     },
     Case {
+        name: "Long literal after question mark",
+        pattern: "k?s.a_long_literal_here*",
+        matching: &["k8s.a_long_literal_here", "k🦀s.a_long_literal_here.more"],
+        other: &["k8s.a_long_literal_herX", "k🦀s.a_long_literal_herX.more"],
+    },
+    Case {
         name: "Star alone",
         pattern: "*",
         matching: &["logger", "request-id", "_pid", "_SYSTEMD_UNIT"],

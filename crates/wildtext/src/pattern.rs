@@ -151,12 +151,23 @@ impl Pattern {
                 return segment.literal.is_empty() || self.match_from_star(segments, text);
             }
             let literal = self.literal(segment);
-            if !LONG && literal.len() > SHORT_LITERAL {
+            // Switching to the long path repeats the UTF-8 skip, so comparing a few
+            // more bytes inline pays off here than at the prefix.
+            const INLINE_LIMIT: usize = 32;
+            if !LONG && literal.len() > INLINE_LIMIT {
                 return self.match_from_question::<true>(segments, text);
             }
-            let Some(suffix) = strip_literal(skipped, literal) else {
+            let Some((start, suffix)) = skipped.split_at_checked(literal.len()) else {
                 return false;
             };
+            let matches = if LONG {
+                equal(start, literal)
+            } else {
+                is_equal(start, literal)
+            };
+            if !matches {
+                return false;
+            }
             text = suffix;
             segments = rest;
         }
@@ -375,6 +386,19 @@ struct Compiler {
 
 impl Compiler {
     fn compile(raw: &str) -> Pattern {
+        // A single literal byte followed by a star needs exactly one segment.
+        // The final ASCII star guarantees that the first byte is a whole character.
+        if matches!(raw.as_bytes(), [first, b'*'] if !matches!(first, b'*' | b'?' | b'\\')) {
+            return Pattern {
+                literals: raw[..1].to_owned(),
+                prefix_len: 1,
+                segments: vec![Segment {
+                    wild: WildSpec::STAR,
+                    literal: 1..1,
+                }],
+                last_star: Some(0),
+            };
+        }
         let mut compiler = Self {
             literals: String::new(),
             prefix_len: 0,

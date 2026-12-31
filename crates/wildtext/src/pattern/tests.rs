@@ -881,3 +881,26 @@ fn test_default_matches_only_empty_text() {
 fn test_escapes_in_sequence(#[case] pattern: &str, #[case] text: &str, #[case] expected: bool) {
     assert_eq!(matches(pattern, text), expected);
 }
+
+#[test]
+fn single_byte_prefix_before_star() {
+    assert_eq!(pattern("_*"), pattern("_**"));
+    assert_eq!(pattern("_*").to_string(), "_*");
+    assert!(matches("?*", "🦀"));
+    assert!(matches("**", ""));
+    assert!(matches(r"\*", "*"));
+    assert!(!matches(r"\*", "anything"));
+}
+
+#[rstest]
+#[case(16)]
+#[case(17)]
+#[case(32)]
+#[case(33)]
+fn literal_after_question_mark(#[case] len: usize) {
+    let literal = "a".repeat(len);
+    let pattern = pattern(&format!("k?{literal}?end*"));
+    assert!(pattern.matches(&format!("k🦀{literal}春end.more")));
+    assert!(!pattern.matches(&format!("k🦀{}b春end", &literal[1..])));
+    assert!(!pattern.matches("k🦀short"));
+}
