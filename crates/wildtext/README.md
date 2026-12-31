@@ -21,47 +21,41 @@ Matching is measured separately for texts that match the pattern, as "Match", an
 texts that don't, as "Reject". The best result in each row is in bold and
 underlined, together with those that are within the noise of it.
 
-With a simple pattern that ends in a star, `wildtext` matched a field name in
-2.2 ns, 3× as fast as the next fastest matcher, and rejected one in 1.1 ns, 1.7×
-as fast. On short ASCII patterns, it was about 2× as fast as `wildmatch`. With
-multiple stars, it was 1.2× as fast as the next fastest matcher on texts that
-match, and 1.5× as fast on texts that don't. With UTF-8 literals, `wildmatch` was
-the fastest, 1.4× as fast as `wildtext` on texts that match. With a long literal
-after a star that the text repeats many times, `wildtext` took from 3 to 21 ns,
-while `glob` and `wildmatch` took from 5 to 66 ms.
+With `_*`, `wildtext` matched a field name in 2.2 ns and rejected one in
+1.1 ns. It built the pattern in 15 ns, compared with 9 ns for `wildmatch`.
+On short ASCII patterns, `wildtext` was about twice as fast as `wildmatch`
+at matching. With multiple stars, it was 1.1× as fast as the next fastest
+matcher on texts that match and 1.5× as fast on texts that don't.
+With UTF-8 literals, `wildmatch` was slightly faster on texts that match.
+With a long literal after a star that the text repeats many times, `wildtext`
+took from 3 to 21 ns, while `glob` and `wildmatch` took from 5 to 59 ms.
 
-Building a pattern was the fastest with `wildtext` or within the noise of it,
-except for the short pattern that ends in a star, which `wildmatch` built in 9 ns
-and `wildtext` in 23 ns.
-
-The results of `wildmatch` on patterns with stars depend on how the compiler
-translates it in a given program. In another build of this benchmark, it took up
-to twice as long as shown here: 10.8 ns to match "Trailing star", 66.5 ns to match
-"Multiple stars" and 73.4 ns to reject it. `wildtext` was then the fastest at
-rejecting "UTF-8 literals", with 17.8 ns against 23.4 ns.
+The results of `wildmatch` on patterns with stars vary between builds. In a
+previous build it took 6.4 ns to match "Trailing star", 36.7 ns to match
+"Multiple stars" and 35.9 ns to reject it.
 
 Times in nanoseconds:
 
-| Scenario | <ins>wildtext 0.1.3</ins> | glob 0.3.4 | globset 0.4.22 | wildmatch 2.7.0 |
+| Scenario | <ins>wildtext 0.1.4</ins> | glob 0.3.4 | globset 0.4.22 | wildmatch 2.7.0 |
 | --- | ---: | ---: | ---: | ---: |
-| Match: Short ASCII | **<ins>3.0</ins>** | 10.6 | 15.2 | 6.2 |
-| Match: Trailing star | **<ins>2.2</ins>** | 17.3 | 15.9 | 6.4 |
-| Match: Multiple stars | **<ins>29.1</ins>** | 128.0 | 33.5 | 36.7 |
-| Match: UTF-8 literals | 20.9 | 46.8 | 21.7 | **<ins>14.8</ins>** |
-| Match: Repeated ASCII literal | **<ins>21.1</ins>** | 48,807,729.5 | 25,913.4 | 31,138,937.5 |
-| Match: Repeated UTF-8 literal | **<ins>7.4</ins>** | 10,435,250.0 | 39,421.9 | 5,086,771.0 |
-| Reject: Short ASCII | **<ins>2.7</ins>** | 8.3 | 11.5 | 4.7 |
-| Reject: Trailing star | **<ins>1.1</ins>** | 2.7 | 13.3 | 1.9 |
-| Reject: Multiple stars | **<ins>24.4</ins>** | 141.9 | 36.2 | 35.9 |
-| Reject: UTF-8 literals | 17.7 | 58.8 | 23.6 | **<ins>16.0</ins>** |
-| Reject: Repeated ASCII literal | **<ins>2.7</ins>** | 66,246,750.0 | 31,471.4 | 41,393,916.5 |
-| Reject: Repeated UTF-8 literal | **<ins>2.7</ins>** | 13,346,625.0 | 51,649.7 | 6,992,375.0 |
-| Build: Short ASCII | **<ins>27.3</ins>** | 129.7 | 4,289.7 | 53.2 |
-| Build: Trailing star | 22.8 | 29.7 | 3,368.2 | **<ins>8.9</ins>** |
-| Build: Multiple stars | **<ins>39.2</ins>** | 185.3 | 6,312.5 | 61.1 |
-| Build: UTF-8 literals | **<ins>34.0</ins>** | 82.8 | 5,963.2 | **<ins>33.5</ins>** |
-| Build: Repeated ASCII literal | **<ins>298.1</ins>** | 2,354.8 | 75,252.6 | 770.1 |
-| Build: Repeated UTF-8 literal | **<ins>87.0</ins>** | 446.6 | 25,369.8 | 128.3 |
+| Match: Short ASCII | **<ins>3.0</ins>** | 9.9 | 15.1 | 6.1 |
+| Match: Trailing star | **<ins>2.2</ins>** | 16.9 | 15.5 | 10.8 |
+| Match: Multiple stars | **<ins>28.7</ins>** | 120.1 | 32.8 | 65.9 |
+| Match: UTF-8 literals | 20.7 | 44.5 | 22.1 | **<ins>19.1</ins>** |
+| Match: Repeated ASCII literal | **<ins>20.5</ins>** | 44,080,375.0 | 26,845.0 | 30,284,292.0 |
+| Match: Repeated UTF-8 literal | **<ins>7.7</ins>** | 9,810,041.5 | 39,067.7 | 5,045,479.0 |
+| Reject: Short ASCII | **<ins>2.7</ins>** | 7.8 | 11.5 | 4.7 |
+| Reject: Trailing star | **<ins>1.1</ins>** | 2.4 | 13.2 | 1.8 |
+| Reject: Multiple stars | **<ins>24.2</ins>** | 130.2 | 37.4 | 72.1 |
+| Reject: UTF-8 literals | **<ins>17.8</ins>** | 54.5 | 26.4 | 23.0 |
+| Reject: Repeated ASCII literal | **<ins>2.7</ins>** | 59,388,437.5 | 30,785.2 | 40,187,541.5 |
+| Reject: Repeated UTF-8 literal | **<ins>2.7</ins>** | 12,843,875.0 | 51,367.2 | 6,759,167.0 |
+| Build: Short ASCII | **<ins>28.6</ins>** | 131.6 | 4,343.8 | 53.9 |
+| Build: Trailing star | 14.9 | 30.2 | 3,428.5 | **<ins>9.2</ins>** |
+| Build: Multiple stars | **<ins>40.6</ins>** | 184.5 | 6,483.4 | 62.9 |
+| Build: UTF-8 literals | **<ins>34.5</ins>** | 85.0 | 6,380.7 | **<ins>33.5</ins>** |
+| Build: Repeated ASCII literal | **<ins>291.9</ins>** | 2,342.2 | 78,992.2 | 763.9 |
+| Build: Repeated UTF-8 literal | **<ins>87.4</ins>** | 450.0 | 32,214.8 | 141.2 |
 
 Measured on an Apple M5 Max with macOS 27.2.1 and Rust 1.100.1. Each number is
 the median of 51 batches of at least about a millisecond, expressed per operation.
