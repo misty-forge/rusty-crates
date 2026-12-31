@@ -27,6 +27,7 @@ jobs:
           enable-cache: false
       - run: uv run --script .github/scripts/lint-python.py
       - run: uv run --script .github/scripts/test-split-coverage.py
+      - run: uv run --script .github/scripts/test-publish-coverage.py
       - run: uv run --script .github/scripts/test-perf-gate.py
       - run: bash .github/scripts/test-publish-coverage-badges.sh
       - run: just coverage
@@ -42,10 +43,6 @@ jobs:
   publish:
     needs: coverage
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        crate: ${{ fromJSON(needs.coverage.outputs.crates) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
@@ -56,26 +53,25 @@ jobs:
       - name: Explain how to regenerate missing reports
         if: failure() && steps.download.outcome == 'failure'
         run: echo '::notice::If the coverage artifact is missing, re-run all jobs to regenerate it.'
-      - name: Publish coverage to Coveralls
-        uses: coverallsapp/github-action@8d6379e14d29928660c4ba802d8e85393440b329 # v2
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          file: coverage/${{ matrix.crate }}.lcov
-          format: lcov
-          flag-name: ${{ matrix.crate }}
-          parallel: true
-
-  finalize:
-    needs: publish
-    runs-on: ubuntu-latest
-    steps:
-      - name: Finalize Coveralls build
-        uses: coverallsapp/github-action@8d6379e14d29928660c4ba802d8e85393440b329 # v2
-        with:
-          parallel-finished: true
+          enable-cache: false
+      - name: Install Coveralls reporter
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL https://github.com/coverallsapp/coverage-reporter/releases/download/v0.6.22/coveralls-linux-x86_64 -o coveralls
+          echo '34fcaf347627307e505ec207acd617c3bfc6c3e2684b22e760be29eb339c36d5  coveralls' | sha256sum --check
+          chmod +x coveralls
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Publish and finalize coverage
+        env:
+          CRATES: ${{ needs.coverage.outputs.crates }}
+          COVERALLS_REPO_TOKEN: ${{ github.token }}
+        run: uv run --script .github/scripts/publish-coverage.py
 
   badges:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [coverage, finalize]
+    needs: [coverage, publish]
     outputs:
       published: ${{ steps.publish.outputs.published }}
     runs-on: ubuntu-latest
