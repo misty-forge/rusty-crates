@@ -36,7 +36,7 @@ previous build it took 6.4 ns to match "Trailing star", 36.7 ns to match
 
 Times in nanoseconds:
 
-| Scenario | <ins>wildtext 0.1.3</ins> | glob 0.3.4 | globset 0.4.22 | wildmatch 2.7.0 |
+| Scenario | <ins>wildtext 0.1.4</ins> | glob 0.3.4 | globset 0.4.22 | wildmatch 2.7.0 |
 | --- | ---: | ---: | ---: | ---: |
 | Match: Short ASCII | **<ins>3.0</ins>** | 9.9 | 15.1 | 6.1 |
 | Match: Trailing star | **<ins>2.2</ins>** | 16.9 | 15.5 | 10.8 |
