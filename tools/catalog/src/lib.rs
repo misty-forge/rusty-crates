@@ -1,9 +1,40 @@
 //! Workspace README generation.
 use serde_json::Value;
+use std::{
+    error::Error,
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
+};
 
 /// Whether Cargo metadata allows the package to be published to a registry.
 pub fn is_publishable(package: &Value) -> bool {
     package["publish"] != serde_json::json!([])
+}
+
+/// Replace a file through a staged copy next to it, so that a failure leaves the original.
+/// Fails if the file no longer has the content that the update is based on.
+pub fn replace_file(path: &Path, current: &str, updated: &str) -> Result<(), Box<dyn Error>> {
+    let mut staged_path = path.as_os_str().to_owned();
+    staged_path.push(".tmp");
+    let staged_path = PathBuf::from(staged_path);
+    let mut staged = fs::File::create_new(&staged_path)
+        .map_err(|error| format!("could not create {}: {error}", staged_path.display()))?;
+    let result = (|| -> Result<(), Box<dyn Error>> {
+        staged.write_all(updated.as_bytes())?;
+        staged.sync_all()?;
+        drop(staged);
+        if fs::read_to_string(path)? != current {
+            let path = path.display();
+            return Err(format!("{path} changed during the update. Run the command again").into());
+        }
+        fs::rename(&staged_path, path)?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&staged_path);
+    }
+    result
 }
 
 /// Render the public packages from Cargo metadata.

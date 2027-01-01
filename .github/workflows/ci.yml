@@ -24,6 +24,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # The README check compares with the base and reads the release tags.
+          fetch-depth: 0
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: clippy,rustfmt
@@ -38,6 +41,12 @@ jobs:
             #**/CHANGELOG.md
             #**/target/**
       - run: node --test .github/scripts/retry-macos.test.mjs
+      - run: bash .github/scripts/test-resolve-release-readmes.sh
+      - name: Check versions in crate READMEs
+        env:
+          # The first parent of a pull request's merge commit is its base.
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before || 'HEAD' }}
+        run: just readme-versions-check "$BASE"
       - run: just ci
       - name: Exercise wildcard comparison benchmarks
         run: cargo bench --locked -p wildtext-bench --bench comparison

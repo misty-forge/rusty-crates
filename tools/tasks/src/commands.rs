@@ -9,6 +9,7 @@ pub(crate) mod lint;
 pub(crate) mod new;
 pub(crate) mod perf_gate;
 pub(crate) mod publish;
+pub(crate) mod readme_versions;
 pub(crate) mod semver;
 pub(crate) mod test;
 pub(crate) mod uncovered;

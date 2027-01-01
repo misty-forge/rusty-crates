@@ -10,8 +10,8 @@ use std::{env, error::Error, path::Path};
 use cargo::tools::{CargoTool, ensure_llvm_tools};
 use command::{CommandExt, run_all};
 use commands::{
-    audit, bench, catalog, coverage, doc, features, fmt, lint, new, perf_gate, publish, semver,
-    test, uncovered,
+    audit, bench, catalog, coverage, doc, features, fmt, lint, new, perf_gate, publish,
+    readme_versions, semver, test, uncovered,
 };
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -64,11 +64,20 @@ fn main() -> Result<(), Box<dyn Error>> {
             CargoTool::SEMVER_CHECKS.ensure_installed()?;
             semver::new(&package).run()
         }
-        "publish" | "publish-check" => publish::new(
-            &argument.ok_or("expected a package name")?,
-            task == "publish-check",
-        )?
-        .run(),
+        "readme-versions" | "readme-versions-check" => {
+            let base = argument.ok_or("expected a base commit or branch")?;
+            let action = if task == "readme-versions" {
+                "update"
+            } else {
+                "check"
+            };
+            readme_versions::new(action, &base).run()
+        }
+        "publish" | "publish-check" => {
+            let package = argument.ok_or("expected a package name")?;
+            let publish = publish::new(&package, task == "publish-check")?;
+            run_all([readme_versions::new("check-package", &package), publish])
+        }
         "new" => {
             let name = argument.ok_or("expected a package name")?;
             let directory = Path::new("crates").join(&name);

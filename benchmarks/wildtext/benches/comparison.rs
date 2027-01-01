@@ -188,13 +188,38 @@ fn overlap(a: &Timing, b: &Timing) -> bool {
     a.lower <= b.upper && b.lower <= a.upper
 }
 
-/// Formats the name of a library, with the measured crate underlined to stand out.
+/// Formats the name and version of a library, with the measured crate underlined to stand out.
+/// Its results belong to the next release, so its version is marked to be resolved there.
 fn label(library: &str) -> String {
+    let version = locked_version(library);
     if library == "wildtext" {
-        format!("<ins>{library}</ins>")
+        let next = next_patch(version);
+        format!("<ins>{library} <!-- version:next -->{next}<!-- /version --></ins>")
     } else {
-        library.to_owned()
+        format!("{library} {version}")
     }
+}
+
+/// Returns the version of a package in the workspace lockfile.
+fn locked_version(package: &str) -> &'static str {
+    let mut lines = include_str!("../../../Cargo.lock").lines();
+    let name = format!("name = \"{package}\"");
+    lines
+        .find(|line| *line == name)
+        .and_then(|_| {
+            lines
+                .next()?
+                .strip_prefix("version = \"")?
+                .strip_suffix('"')
+        })
+        .expect("a locked version of each library")
+}
+
+/// Returns the version after a patch release, which is provisional until release-plz chooses the next one.
+fn next_patch(version: &str) -> String {
+    let (minor, patch) = version.rsplit_once('.').expect("a version with a patch");
+    let patch: u64 = patch.parse().expect("a numeric patch version");
+    format!("{minor}.{}", patch + 1)
 }
 
 /// Formats one time of each library, with the shortest in bold and underlined.

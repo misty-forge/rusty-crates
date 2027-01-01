@@ -19,7 +19,7 @@ case "$1" in
             echo 'stub metadata error' >&2
             exit 43
         fi
-        printf '%s\n' '{"packages":[{"name":"public-z","publish":null},{"name":"private","publish":[]},{"name":"public-a","publish":["crates-io"]}]}'
+        printf '%s\n' '{"packages":[{"name":"public-z","publish":null},{"name":"private","publish":[]},{"name":"public-a","publish":["crates-io"]},{"name":"example-crate","publish":[]}],"workspace_root":"."}'
         ;;
     publish)
         printf '%s\n' "$*" >> "$TOOL_STATE/calls"
@@ -181,7 +181,7 @@ just setup
 
 assert_installed_once
 grep -Fx 'hack check --locked --workspace --each-feature' "$TOOL_STATE/calls"
-grep -Fx 'llvm-cov --workspace --locked --exclude-from-report workspace-tasks --exclude-from-report workspace-catalog --lcov --output-path target/lcov.info' "$TOOL_STATE/calls"
+grep -Fx 'llvm-cov --workspace --locked --exclude-from-report workspace-tasks --exclude-from-report workspace-catalog --exclude-from-report workspace-readme-versions --lcov --output-path target/lcov.info' "$TOOL_STATE/calls"
 grep -Fx 'semver-checks -p clap-settings-derive' "$TOOL_STATE/calls"
 grep -Fx 'nextest run --no-tests warn --locked -p clap-settings-derive' "$TOOL_STATE/calls"
 grep -Fx 'test --locked --doc -p clap-settings-derive' "$TOOL_STATE/calls"
