@@ -93,7 +93,9 @@ export async function retry(event, api, wait = sleep) {
 export async function sweep(api, wait = sleep) {
   const query = new URLSearchParams({ actor: 'github-actions[bot]', status: 'failure', per_page: 100 });
   const { workflow_runs } = await retryRead(() => api(`actions/workflows/ci.yml/runs?${query}`), wait);
-  const results = await Promise.allSettled(workflow_runs.map(run => retry(run, api, wait)));
+  // The actor filter also returns runs that others started on the bot's pull requests. Those trigger workflow_run.
+  const missed = workflow_runs.filter(run => run.actor.login === 'github-actions[bot]');
+  const results = await Promise.allSettled(missed.map(run => retry(run, api, wait)));
   const errors = results.filter(r => r.status === 'rejected').map(r => r.reason);
   if (errors.length) throw new AggregateError(errors, errors.map(e => e.message).join('; '));
 }

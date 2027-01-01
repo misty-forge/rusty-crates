@@ -62,6 +62,7 @@ function fixture() {
 function approved() {
   const f = fixture();
   f.run.run_attempt = 2;
+  f.run.actor = { login: 'github-actions[bot]' };
   f.initial.conclusion = 'action_required';
   return f;
 }
@@ -121,10 +122,12 @@ test('scheduled run becomes stale during backoff', async () => {
 
 test('PR closes while checking for superseding runs', async () => {
   const f = fixture();
+  let waited = false;
   await retry(f.run, (path, method) => {
-    if (path.includes('workflows/')) f.pr.state = 'closed';
+    if (waited && path.includes('workflows/')) f.pr.state = 'closed';
     return f.api(path, method);
-  }, () => {});
+  }, () => { waited = true; });
+  assert.equal(f.pr.state, 'closed');
   assert.deepEqual(f.posts, []);
 });
 
@@ -148,10 +151,12 @@ test('interrupted polling cannot claim a later failed attempt on replay', async 
 
 test('recheck supersession after a transient PR read failure', async () => {
   const f = fixture();
+  let waited = false;
   await retry(f.run, (path, method) => {
-    if (path === 'pulls/7' && f.runs.length === 1) throw new Error('timeout');
+    if (waited && path === 'pulls/7' && f.runs.length === 1) throw new Error('timeout');
     return f.api(path, method);
   }, ms => {
+    waited = true;
     if (ms === 5000) f.runs.unshift({ ...f.run, id: 43 });
   });
   assert.equal(f.runs.length, 2);
@@ -203,6 +208,19 @@ test('sweep retries a failure that the trigger missed', async () => {
   assert.deepEqual(f.posts, ['actions/jobs/12/rerun']);
 });
 
+test('sweep retries other runs when one fails', async () => {
+  const f = approved();
+  const broken = { ...f.run, id: 41 };
+  await assert.rejects(sweep((path, method) => {
+    if (path.includes('actor=')) return { workflow_runs: [broken, structuredClone(f.run)] };
+    if (path.startsWith('actions/runs/41')) throw Object.assign(new Error('gone'), { status: 404 });
+    return f.api(path, method);
+  }, () => {
+    if (f.posts.length) f.run.conclusion = 'success';
+  }), /gone/);
+  assert.deepEqual(f.posts, ['actions/jobs/12/rerun']);
+});
+
 test('sweep reports exhaustion once', async () => {
   const f = approved();
   await assert.rejects(sweep(f.api, () => {}), /after three retries/);
@@ -212,6 +230,7 @@ test('sweep reports exhaustion once', async () => {
 });
 
 for (const [reason, mutate] of Object.entries({
+  'run of another actor': f => f.run.actor.login = 'pamburus',
   'manual rerun': f => f.initial.conclusion = 'failure',
   'stale commit': f => f.pr.head.sha = 'def',
   'closed PR': f => f.pr.state = 'closed',
