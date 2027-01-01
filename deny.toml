@@ -4,3 +4,6 @@ allow = ["MIT", "Apache-2.0", "Unicode-3.0"]
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
+
+[bans]
+multiple-versions = "allow"
