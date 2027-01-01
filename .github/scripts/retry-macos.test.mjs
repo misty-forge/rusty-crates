@@ -49,7 +49,7 @@ function fixture() {
     if (path === `check-runs/${attempt + 10}/annotations?per_page=100`) return annotations;
     if (path === 'pulls/7') return pr;
     if (path === 'branches/main') return { commit: pr.head };
-    if (path.startsWith('actions/workflows/ci.yml/runs?')) return { workflow_runs: runs };
+    if (path.startsWith('actions/workflows/ci.yml/runs?')) return { workflow_runs: structuredClone(runs) };
     assert.fail(path);
   }
   const execute = (change = () => {}) => retry(structuredClone(run), api, ms => {
@@ -191,15 +191,15 @@ test('report a retry that waits for approval', async () => {
 
 test('sweep retries a failure that the trigger missed', async () => {
   const f = approved();
-  const queries = [];
+  let query;
   await sweep((path, method) => {
-    if (path.includes('workflows/')) queries.push(new URLSearchParams(path.split('?')[1]));
+    if (path.includes('workflows/')) query ??= new URLSearchParams(path.split('?')[1]);
     return f.api(path, method);
   }, () => {
     if (f.posts.length) f.run.conclusion = 'success';
   });
-  assert.equal(queries[0].get('actor'), 'github-actions[bot]');
-  assert.equal(queries[0].get('status'), 'failure');
+  assert.equal(query.get('actor'), 'github-actions[bot]');
+  assert.equal(query.get('status'), 'failure');
   assert.deepEqual(f.posts, ['actions/jobs/12/rerun']);
 });
 
