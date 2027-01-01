@@ -19,6 +19,8 @@ pub(crate) fn new(report: &Path) -> Command {
         "workspace-tasks",
         "--exclude-from-report",
         "workspace-catalog",
+        "--exclude-from-report",
+        "workspace-readme-versions",
         "--lcov",
         "--output-path",
     ]);

@@ -26,6 +26,14 @@ doc:
 catalog:
     @catalog
 
+# Resolve the version markers in the READMEs of crates whose version changed since a commit or branch.
+readme-versions base="origin/main":
+    @readme-versions
+
+# Check the version markers in crate READMEs against the merge base with a commit or branch.
+readme-versions-check base="origin/main":
+    @readme-versions-check
+
 # List publishable Cargo workspace packages.
 list:
     @list

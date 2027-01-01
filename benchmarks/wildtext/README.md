@@ -16,8 +16,9 @@ and on matching with it, separately for texts that match and texts that don't. T
 best result in each scenario is in bold and underlined, together with those that
 are within the noise of it. The table in the
 [crate's README](../../crates/wildtext/README.md#benchmarks) comes from this
-benchmark, with crate versions and thousands separators added and the spread
-removed.
+benchmark, with thousands separators added and the spread removed. Copy the header
+as printed. It labels the results with the next version of `wildtext`, which the
+[release PR resolves](../../CONTRIBUTING.md#versions-in-crate-readmes).
 
 ```sh
 just bench wildtext comparison

@@ -11,6 +11,7 @@ members = [
   "crates/svgkit",
   "crates/wildtext",
   "tools/catalog",
+  "tools/readme-versions",
   "tools/tasks",
 ]
 

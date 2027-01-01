@@ -62,6 +62,21 @@ Put a crate's benchmarks in `benchmarks/<name>/`, a private workspace member nam
 
 Run `just bench <name>` to run all benchmarks of a crate, or `just bench <name> <benchmark>` to run one of them, as in `just bench wildtext comparison`.
 
+## Versions in crate READMEs
+
+Mark the versions of a crate in its own README that depend on a release. Don't guess which version comes next.
+
+| Marker | Use it for | In the release PR |
+| --- | --- | --- |
+| `<!-- version:current -->0.1.3<!-- /version -->` | Text that always names the latest release | The version is updated and the markers stay |
+| `<!-- version:next -->0.1.4<!-- /version -->` | Results measured on unreleased code, such as new benchmarks | The version becomes the released one and the markers are removed |
+
+The value of `current` must match the version in the crate's `Cargo.toml`. The value of `next` is provisional and can be any version. The [comparison benchmark of `wildtext`](benchmarks/wildtext/README.md#comparison) prints a marked header to copy. Write the version without markers for older results and dependency requirements. Don't use markers in code blocks, which would show them.
+
+Whenever release-plz creates or refreshes the release PR, the release workflow resolves the markers of the crates being released with the versions that release-plz chose. `main` keeps the original markers until the merge, so the next refresh can choose another version. CI then checks that each README of a released crate is the one on `main` with its versions resolved, and the release workflow repeats the check before publishing. Make other README changes in a separate PR, not in one that changes the crate's version.
+
+Run `just readme-versions-check` to check the markers of your branch against `origin/main`. Fetch `origin` with its tags first. To preview a release, commit your README changes, increase the patch version in the crate's `Cargo.toml`, and run `cargo update --workspace` to refresh the lockfile. Then run `just readme-versions HEAD` and `just readme-versions-check HEAD`. Discard the preview afterwards. For an incompatible version, also change the requirement in the workspace members that depend on the crate. `just publish` and `just publish-check` reject a README with `next` markers, so replace them with the version you publish.
+
 ## Performance gate
 
 The performance gate compares the number of instructions that a pull request executes with that of its base, and fails if any case grows by more than the threshold or becomes too slow to measure. The counts depend on the processor, so there is a check for x86-64 Linux, `perf-gate`, and one for aarch64 Linux, `perf-gate (aarch64)`. It measures only the crates that are enabled for it and that the pull request affects, through their code, workload, dependencies or toolchain. A comment on the pull request shows the median change of each crate on both processors, with the range of its cases. Its collapsed sections list the change and the counts of each case. Pull requests from forks get the same report only in the summary of the run. If a slowdown is intended, explain it in the pull request and add the `perf-regression-accepted` label. The checks then report the slowdown without failing.
@@ -81,12 +96,12 @@ Routine update branches and lockfile maintenance are scheduled before 04:00 UTC 
 ### First publication of each library
 
 1. Choose an available crates.io name and review the package contents with `cargo package -p my-crate --list`. Remove `publish.workspace = true` when ready, run `just catalog`, and verify the committed changes with `just publish-check my-crate`. Release sibling dependencies first.
-2. Merge the reviewed changes. From a clean checkout of that main revision, run `just publish my-crate` with your crates.io credentials. If the command fails or is interrupted after upload starts, check crates.io for that exact version before retrying. If the version is already available, verify its packaged `.cargo_vcs_info.json` matches the intended commit and continue with ownership and trusted-publisher setup. Ensure the intended maintainers have ownership.
+2. Merge the reviewed changes. From a clean checkout of that main revision, run `just publish my-crate` with your crates.io credentials. If the command fails or is interrupted after upload starts, check crates.io for that exact version before retrying. If the version is already available, verify its packaged `.cargo_vcs_info.json` matches the intended commit and continue with ownership and trusted-publisher setup. Ensure the intended maintainers have ownership. Create the tag for the published version as in step 1 of [Recover a partial release](#recover-a-partial-release). Until it exists, CI rejects `next` markers in the crate's README.
 3. In the crate's settings, add a [trusted publisher](https://release-plz.dev/docs/github/quickstart) for `misty-forge/rusty-crates` and workflow `release.yml`. Repeat for each new library. Avoid merging a release PR until all public members are registered.
 
 ### Subsequent releases
 
-On pushes to main, release-plz checks for a merged release PR and prepares version and changelog updates for changed public crates. Review the suggested independent versions, API compatibility checks, dependency changes and changelogs. Merge the release PR when ready to publish. The publishing job uses GitHub OIDC and creates tags such as `my-crate-v1.2.3` and GitHub releases. docs.rs builds documentation from crates.io.
+On pushes to main, release-plz checks for a merged release PR and prepares version and changelog updates for changed public crates. Review the suggested independent versions, API compatibility checks, dependency changes and changelogs. Check that the workflow has [resolved the README versions](#versions-in-crate-readmes). Merge the release PR when ready to publish. The publishing job uses GitHub OIDC and creates tags such as `my-crate-v1.2.3` and GitHub releases. docs.rs builds documentation from crates.io.
 
 Keep private packages marked `publish = false`. The release workflow skips both release jobs while all members are private. Only the publishing job receives OIDC permissions.
 
@@ -100,6 +115,6 @@ If crates.io already shows the expected version, check the packaged `.cargo_vcs_
 2. Verify `git rev-parse "$tag^{commit}"` matches the verified SHA. Check `gh release view "$tag"`. Only if GitHub confirms the release is missing, run `gh release create "$tag" --verify-tag --generate-notes`.
 3. Confirm the tag and release on GitHub. Avoid republishing an existing registry version.
 
-If catalog generation is interrupted, verify no refresh is running, remove the leftover `README.md.tmp` and rerun `just catalog`.
+If `just catalog` or `just readme-versions` is interrupted, verify that it isn't running, remove the leftover `README.md.tmp` next to the README and rerun the command.
 
-Save README edits before running `just catalog` and avoid editing the file until the command finishes. The tool checks for changes before replacing the file, but a simultaneous save after that check can be lost.
+Save README edits before running either command and avoid editing the file until the command finishes. The tool checks for changes before replacing the file, but a simultaneous save after that check can be lost.
